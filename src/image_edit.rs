@@ -473,6 +473,9 @@ impl Limoniter {
             self.dialog = Dialog::None;
             match crate::codec::write_file(&path, &kind.make(&label)) {
                 Ok(()) => {
+                    if crate::own_disks::is_image(&path) {
+                        crate::own_disks::add(&path);
+                    }
                     if !self.open_image(&path) {
                         self.open_path(&path);
                     }

@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The AAA Programming Manual</title>
+  <meta name="description" content="How to program an Amiga with the AAA chips: with the system, and without it.
+By Comrade J and Mnemonic of Share and Enjoy.">
+  <link rel="canonical" href="https://limoniter.com/aaa-manual/index.html">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://limoniter.com/aaa-manual/index.html">
+  <meta property="og:site_name" content="Limoniter">
+  <meta property="og:title" content="The AAA Programming Manual">
+  <meta property="og:description" content="How to program an Amiga with the AAA chips: with the system, and without it.
+By Comrade J and Mnemonic of Share and Enjoy.">
+  <meta property="og:image" content="https://limoniter.com/images/social.png">
+  <link rel="icon" type="image/png" href="../images/icon.png">
+  <link rel="stylesheet" href="../css/style.css">
+  <script src="../js/main.js" defer></script>
+</head>
+<body>
+  <!-- Made from data/aaa-manual/README.md by tools/make-howtocode.py. Change that file, not this one. -->
+  <a class="skip" href="#main">Skip to the content</a>
+
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="../index.html">
+        <img src="../images/icon.png" alt="" width="32" height="32">
+        <span>Limoniter</span>
+      </a>
+      <button class="menu-button" aria-expanded="false" aria-controls="nav">Menu</button>
+      <nav id="nav" class="nav">
+        <a href="../index.html#ide">IDE</a>
+        <a href="../index.html#features">Everyday work</a>
+        <a href="../index.html#retro">Older computers</a>
+        <a href="../index.html#machines">Machines</a>
+        <a href="../index.html#send">Send to device</a>
+        <a href="../index.html#screens">Screenshots</a>
+        <a href="../index.html#get">Download</a>
+        <a href="../whats-new.html">What's new</a>
+        <a href="index.html">Guide</a>
+        <a href="https://github.com/jolyonralph/limoniter" class="nav-github">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="section article guide">
+    <div class="wrap guide-layout">
+      <nav class="guide-pages" aria-label="The guide">
+        <p class="guide-pages-title">The AAA Programming Manual</p>
+        <ol>
+<li><a href="index.html" aria-current="page">The AAA Programming Manual</a></li>
+<li><a href="01-introduction.html">1. Introduction</a></li>
+<li><a href="02-the-machine.html">2. The machine</a></li>
+<li><a href="03-a-first-program.html">3. A first program, with the system</a></li>
+<li><a href="04-drawing-and-pixels.html">4. Drawing and pixels</a></li>
+<li><a href="05-programs-for-every-amiga.html">5. Programs for every Amiga</a></li>
+<li><a href="06-taking-the-hardware.html">6. Taking the hardware</a></li>
+<li><a href="07-the-display.html">7. The display</a></li>
+<li><a href="08-the-copper.html">8. The copper</a></li>
+<li><a href="09-the-blitter.html">9. The blitter</a></li>
+<li><a href="10-sprites-and-the-overlay.html">10. Sprites and the overlay</a></li>
+<li><a href="11-sound.html">11. Sound</a></li>
+<li><a href="12-genlock.html">12. Genlock</a></li>
+<li><a href="13-discs-and-disks.html">13. Discs and disks</a></li>
+<li><a href="14-the-dsp.html">14. The DSP3210</a></li>
+<li><a href="15-speed-and-timing.html">15. Speed and timing</a></li>
+<li><a href="16-converting-aa-games-and-demos.html">16. Converting AA games and demos</a></li>
+<li><a href="17-registers.html">17. Index of registers</a></li>
+<li><a href="18-calls.html">18. Index of calls</a></li>
+<li><a href="19-what-isnt-certain.html">19. What isn&#x27;t certain</a></li>
+        </ol>
+      </nav>
+      <div class="guide-page">
+        <p class="back"><a href="../index.html">‹ Limoniter</a></p>
+        <h1>The AAA Programming Manual</h1>
+        <div class="article-lead">
+<p><em>How to program an Amiga with the AAA chips: with the system, and without it.</em></p>
+<p>By Comrade J and Mnemonic of Share and Enjoy. It's under <strong>CC0</strong>: use any of it, for anything.</p>
+<div class="note"><p>Nineteen chapters, and seventeen example programs. Limoniter's tests assemble every one, and run those that go to the hardware on its AAA Amiga. Chapter 1 says how far to trust the rest. Click a chapter to read it.</p></div>
+<p>You'll need Limoniter's built-in Amiga with its model set to <strong>Amiga AAA</strong> or <strong>AAA Amiga 5000</strong>. (The manual calls them the AAA Amiga and the Amiga 5000.) Chapters 3 to 5, and starting any example from a floppy, need Kickstart 3.3, which Limoniter makes from your own 3.1.</p>
+        </div>
+<nav class="contents" aria-label="On this page">
+<ul>
+<li><a href="#chapters">Chapters</a></li>
+<li><a href="#which-chapters-if-you-re-in-a-hurry">Which chapters, if you're in a hurry</a></li>
+</ul>
+</nav>
+<h2 id="chapters">Chapters</h2>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col"></th>
+<th scope="col">Chapter</th>
+<th scope="col">Example</th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">1</th>
+<td><a href="01-introduction.html"><strong>Introduction</strong></a>: the two ways, how to run the examples, where the facts come from</td>
+<td></td>
+</tr>
+<tr>
+<th scope="row">2</th>
+<td><a href="02-the-machine.html"><strong>The machine</strong></a>: four chips, two machines, memory, old registers and new</td>
+<td></td>
+</tr>
+<tr>
+<th scope="row"></th>
+<td><strong>With the system</strong></td>
+<td></td>
+</tr>
+<tr>
+<th scope="row">3</th>
+<td><a href="03-a-first-program.html"><strong>A first program</strong></a>: the screen modes, 256 and 32,768 colours, pens, dragging</td>
+<td>ch03_screen</td>
+</tr>
+<tr>
+<th scope="row">4</th>
+<td><a href="04-drawing-and-pixels.html"><strong>Drawing and pixels</strong></a>: bitmaps of pixels, the new calls, writing pixels yourself</td>
+<td>ch04_pixels</td>
+</tr>
+<tr>
+<th scope="row">5</th>
+<td><a href="05-programs-for-every-amiga.html"><strong>Programs for every Amiga</strong></a>: one program for AAA and the A1200</td>
+<td>ch05_anyamiga</td>
+</tr>
+<tr>
+<th scope="row"></th>
+<td><strong>On the hardware</strong></td>
+<td></td>
+</tr>
+<tr>
+<th scope="row">6</th>
+<td><a href="06-taking-the-hardware.html"><strong>Taking the hardware</strong></a>: stopping the system, and starting it again</td>
+<td>ch06_start</td>
+</tr>
+<tr>
+<th scope="row">7</th>
+<td><a href="07-the-display.html"><strong>The display</strong></a>: the eight kinds of pixel, windows, fetches, scrolling, monitors</td>
+<td>ch07_kinds</td>
+</tr>
+<tr>
+<th scope="row">8</th>
+<td><a href="08-the-copper.html"><strong>The copper</strong></a>: 32-bit lists, lists that are called, three levels</td>
+<td>ch08_colours</td>
+</tr>
+<tr>
+<th scope="row">9</th>
+<td><a href="09-the-blitter.html"><strong>The blitter</strong></a>: copies, masks, light, lines, sorting, chains</td>
+<td>ch09_blits, ch09_sort, ch09_chain</td>
+</tr>
+<tr>
+<th scope="row">10</th>
+<td><a href="10-sprites-and-the-overlay.html"><strong>Sprites and the overlay</strong></a></td>
+<td>ch10_sprites</td>
+</tr>
+<tr>
+<th scope="row">11</th>
+<td><a href="11-sound.html"><strong>Sound</strong></a>: eight channels of 16 bits</td>
+<td>ch11_sound</td>
+</tr>
+<tr>
+<th scope="row">12</th>
+<td><a href="12-genlock.html"><strong>Genlock</strong></a>: which pixels are the video's</td>
+<td>ch12_genlock</td>
+</tr>
+<tr>
+<th scope="row">13</th>
+<td><a href="13-discs-and-disks.html"><strong>Discs and disks</strong></a>: the CD-ROM drive and its music, floppies, the hard disk</td>
+<td>ch13_cdplay</td>
+</tr>
+<tr>
+<th scope="row">14</th>
+<td><a href="14-the-dsp.html"><strong>The DSP3210</strong></a>: the Amiga 5000's other processor</td>
+<td>ch14_dsp</td>
+</tr>
+<tr>
+<th scope="row">15</th>
+<td><a href="15-speed-and-timing.html"><strong>Speed and timing</strong></a>: what things take, and who gets the bus</td>
+<td>ch15_timing</td>
+</tr>
+<tr>
+<th scope="row"></th>
+<td><strong>From AA to AAA</strong></td>
+<td></td>
+</tr>
+<tr>
+<th scope="row">16</th>
+<td><a href="16-converting-aa-games-and-demos.html"><strong>Converting AA games and demos</strong></a>: a game's scene before and after, step by step</td>
+<td>ch16_before, ch16_after</td>
+</tr>
+<tr>
+<th scope="row"></th>
+<td><strong>To look things up in</strong></td>
+<td></td>
+</tr>
+<tr>
+<th scope="row">17</th>
+<td><a href="17-registers.html"><strong>Index of registers</strong></a></td>
+<td></td>
+</tr>
+<tr>
+<th scope="row">18</th>
+<td><a href="18-calls.html"><strong>Index of calls</strong></a></td>
+<td></td>
+</tr>
+<tr>
+<th scope="row">19</th>
+<td><a href="19-what-isnt-certain.html"><strong>What isn't certain</strong></a>: what we had to choose, and what isn't emulated</td>
+<td></td>
+</tr>
+</tbody></table></div>
+<h2 id="which-chapters-if-you-re-in-a-hurry">Which chapters, if you're in a hurry</h2>
+<ul><li><strong>A tool, or a game with the system:</strong> 3, 4, 5.</li><li><strong>A demo:</strong> 2, 6, 7, 8, 9.</li><li><strong>Converting something for the A1200:</strong> 16, and 7 and 9 when it sends you there.</li><li><strong>Building the machine itself:</strong> 2, 7 to 14, and 19 first.</li></ul>
+        <nav class="pager" aria-label="Back and next">
+<a class="pager-next" href="01-introduction.html"><span>Next</span>1. Introduction</a>
+        </nav>
+      </div>
+    </div>
+  </main>
+
+  <footer class="bottom">
+    <div class="wrap bottom-inner">
+      <p><img src="../images/icon.png" alt="" width="20" height="20"> The AAA Programming Manual is CC0: copy it, change it, use it for anything. Limoniter is free software under the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>.</p>
+      <p><a href="../index.html#name">Why is it called Limoniter?</a> · <a href="https://github.com/jolyonralph/limoniter">GitHub</a> · <a href="../features.html">Full feature list</a> · <a href="../formats.html">File formats</a> · <a href="../whats-new.html">What's new</a> · <a href="../compare.html">How it compares</a></p>
+    </div>
+  </footer>
+
+  <dialog class="lightbox" aria-label="Screenshot">
+    <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    <img alt="">
+  </dialog>
+</body>
+</html>

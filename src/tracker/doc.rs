@@ -19,6 +19,8 @@ pub enum Target {
     Amiga(usize),
     /// FastTracker 2's, saved as .xm.
     Pc(usize),
+    /// The AAA Amiga's eight channels, saved as an .xm with a block of its own (see `aaa`), as .a8m.
+    Aaa,
 }
 
 /// What a target allows.
@@ -38,6 +40,7 @@ impl Target {
         match self {
             Target::Amiga(n) => Caps { channels: n, max_rows: 64, max_note: 36, volume_column: false, slots: 31, extension: "mod" },
             Target::Pc(n) => Caps { channels: n, max_rows: 256, max_note: 96, volume_column: true, slots: 128, extension: "xm" },
+            Target::Aaa => Caps { channels: super::aaa::TRACKS, extension: "a8m", ..Target::Pc(0).caps() },
         }
     }
 
@@ -55,11 +58,12 @@ impl Target {
             Target::Amiga(8) => tr("Amiga, 8 tracks (8CHN module)").into(),
             Target::Amiga(n) => crate::i18n::tf!("Amiga, {n} tracks"),
             Target::Pc(n) => crate::i18n::tf!("PC, {n} tracks (FastTracker 2)"),
+            Target::Aaa => tr("AAA Amiga, 8 tracks").into(),
         }
     }
 
     /// The targets New as and Convert offer.
-    pub const CHOICES: [Target; 4] = [Target::Amiga(4), Target::Amiga(8), Target::Pc(8), Target::Pc(16)];
+    pub const CHOICES: [Target; 5] = [Target::Amiga(4), Target::Amiga(8), Target::Aaa, Target::Pc(8), Target::Pc(16)];
 }
 
 /// One track on one row. On the Amiga `note` is 1 to 36 (C-1 to B-3); on the PC 1 to 96 (C-0 to B-7), 97 letting go.
@@ -115,6 +119,9 @@ pub struct Slot {
     pub reserved: u8,
     /// Impulse Tracker's sustain loop (start, end, back and forth), kept while the song is open: an .xm can't hold it.
     pub sustain: Option<(usize, usize, bool)>,
+    /// In a song for the AAA Amiga, how many of its samples a second are played for the middle note (C-4). It's only
+    /// so while the relative note and finetune are what's nearest to it: see `rate`.
+    pub exact: u32,
 }
 
 impl Slot {
@@ -126,9 +133,19 @@ impl Slot {
         super::text(&self.name)
     }
 
+    /// A PC or AAA sample's rate at the middle note.
+    pub fn rate(&self) -> u32 {
+        if self.exact > 0 && super::aaa::notes_of(self.exact) == (self.relative, self.finetune) { self.exact } else { super::aaa::rate_of(self.relative, self.finetune) }
+    }
+
+    pub fn set_rate(&mut self, rate: u32) {
+        self.exact = rate;
+        (self.relative, self.finetune) = super::aaa::notes_of(rate);
+    }
+
     /// Whether it plays just as another does, but for its volume.
     pub fn sounds_like(&self, other: &Slot) -> bool {
-        let how = |s: &Slot| (s.wide, s.finetune, s.relative, s.pan, s.kind, s.loop_start, s.loop_len, s.sustain);
+        let how = |s: &Slot| (s.wide, s.finetune, s.relative, s.pan, s.kind, s.loop_start, s.loop_len, s.sustain, s.exact);
         how(self) == how(other) && self.data == other.data
     }
 
@@ -172,6 +189,8 @@ pub struct Instr {
     /// The whole header (size field, name and the rest) as saved.
     pub header: Vec<u8>,
     pub samples: Vec<Slot>,
+    /// For the AAA Amiga: the steps it goes through as a note plays.
+    pub program: Vec<super::program::Do>,
 }
 
 const FULL_HEADER: usize = 263;
@@ -180,7 +199,7 @@ impl Instr {
     pub fn empty() -> Instr {
         let mut header = vec![0u8; 29];
         header[0] = 29;
-        Instr { header, samples: Vec::new() }
+        Instr { header, samples: Vec::new(), program: Vec::new() }
     }
 
     /// An instrument that plays one sample over every key.
@@ -195,7 +214,7 @@ impl Instr {
         header[177..181].copy_from_slice(&[0, 0, 32, 0]);
         header[225] = 1;
         header[226] = 1;
-        Instr { header, samples: vec![slot] }
+        Instr { header, samples: vec![slot], program: Vec::new() }
     }
 
     /// Gives it a volume envelope: points of ticks and 0 to 64, held at one of them until the key's let go, and what's
@@ -219,7 +238,7 @@ impl Instr {
     /// Whether it plays just as another does, but for its samples' volumes.
     pub fn sounds_like(&self, other: &Instr) -> bool {
         let keys_and_envelopes = |i: &Instr| i.header.get(27..).map(<[u8]>::to_vec);
-        keys_and_envelopes(self) == keys_and_envelopes(other) && self.samples.len() == other.samples.len() && self.samples.iter().zip(&other.samples).all(|(a, b)| a.sounds_like(b))
+        keys_and_envelopes(self) == keys_and_envelopes(other) && self.program == other.program && self.samples.len() == other.samples.len() && self.samples.iter().zip(&other.samples).all(|(a, b)| a.sounds_like(b))
     }
 
     pub fn name(&self) -> Vec<u8> {
@@ -246,6 +265,7 @@ pub struct Head {
     pub speed: u8,
     pub tempo: u8,
     pub restart: u16,
+    pub aaa: Option<super::aaa::Setup>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -270,6 +290,8 @@ pub struct Module {
     /// A PC module's flags (bit 0 is linear pitch) and version.
     pub flags: u16,
     pub version: u16,
+    /// A song's tracks on an AAA Amiga's channels, when it's for one.
+    pub aaa: Option<super::aaa::Setup>,
     /// Anything after the last sample.
     pub trailer: Vec<u8>,
 }
@@ -289,7 +311,7 @@ impl Module {
             Target::Amiga(8) => *b"8CHN",
             Target::Amiga(n) if n < 10 => [b'0' + n as u8, b'C', b'H', b'N'],
             Target::Amiga(n) => [b'0' + (n / 10) as u8, b'0' + (n % 10) as u8, b'C', b'H'],
-            Target::Pc(_) => [0; 4],
+            Target::Pc(_) | Target::Aaa => [0; 4],
         };
         Module {
             target,
@@ -306,6 +328,7 @@ impl Module {
             tempo: 125,
             flags: 1,
             version: 0x0104,
+            aaa: (target == Target::Aaa).then(super::aaa::Setup::default),
             trailer: Vec::new(),
         }
     }
@@ -323,7 +346,7 @@ impl Module {
     }
 
     pub fn head(&self) -> Head {
-        Head { title: self.title.clone(), speed: self.speed, tempo: self.tempo, restart: self.restart }
+        Head { title: self.title.clone(), speed: self.speed, tempo: self.tempo, restart: self.restart, aaa: self.aaa.clone() }
     }
 
     pub fn set_head(&mut self, head: &Head) {
@@ -331,6 +354,7 @@ impl Module {
         self.speed = head.speed;
         self.tempo = head.tempo;
         self.restart = head.restart;
+        self.aaa.clone_from(&head.aaa);
     }
 
     /// How many samples (Amiga) or instruments (PC) it has.
@@ -373,7 +397,7 @@ impl Module {
             }
         } else if let Some(i) = n.checked_sub(1).and_then(|i| self.instruments.get_mut(i)) {
             if i.samples.is_empty() {
-                *i = Instr::with_sample(slot);
+                *i = Instr { program: std::mem::take(&mut i.program), ..Instr::with_sample(slot) };
             } else {
                 i.samples[0] = slot;
             }
@@ -604,7 +628,7 @@ impl Module {
         for _ in 0..instruments {
             let size = (u32_le(bytes, at) as usize).max(29);
             let Some(header) = bytes.get(at..at + size) else { return Err(short()) };
-            let mut instr = Instr { header: header.to_vec(), samples: Vec::new() };
+            let mut instr = Instr { header: header.to_vec(), samples: Vec::new(), program: Vec::new() };
             let count = usize::from(u16_le(header, 27));
             at += size;
             if count > 0 {
@@ -634,10 +658,22 @@ impl Module {
                         }).collect()
                     };
                     let unit = if wide { 2 } else { 1 };
-                    instr.samples.push(Slot { name: h[18..40].to_vec(), data, wide, volume: h[12], finetune: h[13] as i8, relative: h[16] as i8, pan: h[15], kind: h[14], loop_start: u32_le(&h, 4) as usize / unit, loop_len: u32_le(&h, 8) as usize / unit, reserved: h[17], extra: 0, sustain: None });
+                    instr.samples.push(Slot { name: h[18..40].to_vec(), data, wide, volume: h[12], finetune: h[13] as i8, relative: h[16] as i8, pan: h[15], kind: h[14], loop_start: u32_le(&h, 4) as usize / unit, loop_len: u32_le(&h, 8) as usize / unit, reserved: h[17], extra: 0, sustain: None, exact: 0 });
                 }
             }
             m.instruments.push(instr);
+        }
+        if let Some(super::aaa::Saved { setup, rates, programs, length }) = bytes.get(at..).and_then(super::aaa::Setup::read)
+            && channels == super::aaa::TRACKS
+        {
+            (m.target, m.aaa) = (Target::Aaa, Some(setup));
+            m.instruments.iter_mut().flat_map(|i| &mut i.samples).zip(rates).for_each(|(slot, rate)| slot.exact = rate);
+            for (instrument, program) in programs {
+                if let Some(instrument) = m.instruments.get_mut(instrument) {
+                    instrument.program = program;
+                }
+            }
+            at += length;
         }
         m.trailer = bytes.get(at..).unwrap_or(&[]).to_vec();
         Ok(m)
@@ -730,6 +766,11 @@ impl Module {
                 }
             }
             out.extend(data);
+        }
+        if let Some(setup) = &self.aaa {
+            let rates: Vec<u32> = self.instruments.iter().flat_map(|i| &i.samples).map(Slot::rate).collect();
+            let programs: Vec<_> = self.instruments.iter().enumerate().filter(|(_, i)| !i.program.is_empty()).map(|(n, i)| (n, &i.program[..])).collect();
+            out.extend(setup.to_bytes(&rates, &programs));
         }
         out.extend(&self.trailer);
         out

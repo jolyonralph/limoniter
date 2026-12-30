@@ -255,6 +255,7 @@ pub(super) fn build(width: usize, height: usize, raws: Vec<Raw>, palette: Option
     match meta.map(|m| m.kind.as_str()) {
         Some("Ham6") => format.kind = Kind::Ham6,
         Some("Ham8") => format.kind = Kind::Ham8,
+        Some("Ham10") => format.kind = Kind::Ham10,
         _ => {}
     }
     let mut page = Page::new(format);
@@ -656,9 +657,11 @@ pub fn ora_bytes(page: &Page) -> Result<Vec<u8>, String> {
         };
         layers_json.push(serde_json::json!({ "indexes": has_index, "locked": layer.props.locked, "lock_transparency": layer.props.lock_transparency }));
     }
-    // A HAM picture's values, exactly, as an 8-bit grey picture; the base palette is in paint.json as for any picture.
+    // A HAM picture's values, exactly, as an 8-bit grey picture, twice as wide for HAM10 (a value's
+    // upper byte and then its lower); the base palette is in paint.json as for any picture.
     if let Some(values) = page.ham.as_ref().map(|h| &h.values) {
-        files.push(("limoniter/ham-values.png".into(), encode(page.width, page.height, png::ColorType::Grayscale, png::BitDepth::Eight, values, None, None)?));
+        let (across, bytes) = if page.ham_bits() == Some(8) { (2, values.iter().flat_map(|v| v.to_be_bytes()).collect::<Vec<u8>>()) } else { (1, values.iter().map(|&v| v as u8).collect()) };
+        files.push(("limoniter/ham-values.png".into(), encode(page.width * across, page.height, png::ColorType::Grayscale, png::BitDepth::Eight, &bytes, None, None)?));
     }
     // A cell machine's INK and PAPER for each cell, which other programs pass over.
     if page.format.cells.is_some() {
@@ -775,10 +778,12 @@ pub fn load_ora(bytes: Vec<u8>) -> Result<Page, String> {
     }
     if page.is_ham() {
         // The values kept beside the layers; without them the picture's colours are encoded again.
-        let kept = get("limoniter/ham-values.png")?.and_then(|b| decode(&b).ok()).filter(|d| d.width == width && d.height == height);
+        let across = if page.ham_bits() == Some(8) { 2 } else { 1 };
+        let kept = get("limoniter/ham-values.png")?.and_then(|b| decode(&b).ok()).filter(|d| d.width == width * across && d.height == height);
         match kept {
             Some(d) => {
-                page.ham_keep_values(d.rgba.as_chunks::<4>().0.iter().map(|p| p[0]).collect());
+                let bytes: Vec<u8> = d.rgba.as_chunks::<4>().0.iter().map(|p| p[0]).collect();
+                page.ham_keep_values(bytes.chunks_exact(across).map(|b| b.iter().fold(0, |v, &b| v << 8 | u16::from(b))).collect());
             }
             None => page.ham_encode_fresh(&super::ham_encode::Options::quick()),
         }

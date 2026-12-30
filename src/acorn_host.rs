@@ -401,6 +401,7 @@ impl Limoniter {
                 ui.label(RichText::new(title).color(theme::text_dim()).size(12.5));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     stop = crate::access::called(ui.add(Button::new(RichText::new(crate::i18n::tr("\u{D7}")).color(theme::text_dim())).frame(false)), "Switch it off").on_hover_text(crate::i18n::tr("Switch it off")).clicked();
+                    crate::full_screen::button(ui);
                     if choices.len() > 1 {
                         let shown = egui::ComboBox::from_id_salt("acorn-model").selected_text(crate::i18n::tr(model.short_name())).show_ui(ui, |ui| {
                             for choice in &choices {
@@ -554,23 +555,25 @@ impl Limoniter {
                     ui.add_space((ui.available_width() - width).max(0.0) / 2.0);
                     ui.allocate_exact_size(size, egui::Sense::hover())
                 }).inner;
-                let response = ui.interact(rect, focus_id, egui::Sense::click());
                 let name = machine.name();
-                crate::access::named(&response, egui::Role::Canvas, &crate::i18n::tf!("The {name}'s screen: typing goes to it while it has the keyboard"));
-                ui.painter().rect_filled(rect, 0.0, egui::Color32::BLACK);
-                if let Some(texture) = texture {
-                    ui.painter().image(texture.id(), rect, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
-                }
-                if response.clicked() {
-                    response.request_focus();
-                }
-                if let Some(hint) = &hint {
-                    control_hints_host::screen_hints(ui, &response, focused, hint);
-                }
-                if focused {
-                    ui.painter().rect_stroke(rect, 0.0, egui::Stroke::new(2.0, theme::accent()), egui::StrokeKind::Outside);
-                    ui.memory_mut(|m| m.set_focus_lock_filter(focus_id, egui::EventFilter { tab: true, horizontal_arrows: true, vertical_arrows: true, escape: true }));
-                }
+                crate::full_screen::Screen::new(focus_id).show(ui, rect, |ui, rect, _| {
+                    let response = ui.interact(rect, focus_id, egui::Sense::click());
+                    crate::access::named(&response, egui::Role::Canvas, &crate::i18n::tf!("The {name}'s screen: typing goes to it while it has the keyboard"));
+                    ui.painter().rect_filled(rect, 0.0, egui::Color32::BLACK);
+                    if let Some(texture) = texture {
+                        ui.painter().image(texture.id(), rect, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
+                    }
+                    if response.clicked() {
+                        response.request_focus();
+                    }
+                    if let Some(hint) = &hint {
+                        control_hints_host::screen_hints(ui, &response, focused, hint);
+                    }
+                    if focused {
+                        crate::full_screen::ring(ui, rect);
+                        ui.memory_mut(|m| m.set_focus_lock_filter(focus_id, egui::EventFilter { tab: true, horizontal_arrows: true, vertical_arrows: true, escape: true }));
+                    }
+                });
                 let words = match error.as_ref() {
                     Some(problem) => problem.clone(),
                     None if machine.typing() => crate::i18n::tr("Typing the program in\u{2026}").into(),

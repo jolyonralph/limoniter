@@ -309,7 +309,7 @@ fn volume_of(module: &crate::tracker::doc::Module, instrument: u8, note: u8) -> 
     let one = usize::from(instrument).checked_sub(1);
     let slot = match module.target {
         Target::Amiga(_) => one.and_then(|i| module.slots.get(i)),
-        Target::Pc(_) => one.and_then(|i| module.instruments.get(i)).and_then(|i| i.samples.get(i.sample_for(note)).or(i.samples.first())),
+        Target::Pc(_) | Target::Aaa => one.and_then(|i| module.instruments.get(i)).and_then(|i| i.samples.get(i.sample_for(note)).or(i.samples.first())),
     };
     slot.map_or(64, |s| s.volume.min(64))
 }

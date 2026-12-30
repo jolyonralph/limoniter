@@ -94,7 +94,7 @@ fn a_disk_starts_a_stopped_pc_and_goes_in_the_empty_drive_of_a_running_one() {
     assert_eq!(decided(&mut app, &row, &disk), Ok(vec![Choice::Drive(1)]));
     app.machines_drop(row.clone(), disk.clone());
     let SessionKind::Pc { machine, .. } = &app.running.sessions[0].kind else { panic!("a PC") };
-    assert_eq!(machine.floppy_labels()[1].as_deref(), Some("GAMES.IMG"));
+    assert_eq!(machine.floppy_labels()[1].1.as_deref(), Some("GAMES.IMG"));
     assert_eq!(app.running.sessions.len(), 1, "it kept running");
     // With both drives full, which one is asked, and a file from a disk image's list goes in as its bytes.
     let from_image = Carried::from_image("OTHER.IMG", crate::media::write::Blank::PcFloppy360.make("OTHER"));
@@ -103,7 +103,7 @@ fn a_disk_starts_a_stopped_pc_and_goes_in_the_empty_drive_of_a_running_one() {
     let asking = app.machines_panel.asking.take().expect("a choice is asked");
     app.machines_do(&asking.row, &asking.carried, &asking.spot, Choice::Drive(0));
     let SessionKind::Pc { machine, .. } = &app.running.sessions[0].kind else { panic!("a PC") };
-    assert_eq!(machine.floppy_labels()[0].as_deref(), Some("OTHER.IMG"));
+    assert_eq!(machine.floppy_labels()[0].1.as_deref(), Some("OTHER.IMG"));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

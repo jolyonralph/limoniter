@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>16. Converting AA games and demos · The AAA Programming Manual</title>
+  <meta name="description" content="You have a game or a demo for the A1200 or A4000, and its source.">
+  <link rel="canonical" href="https://limoniter.com/aaa-manual/16-converting-aa-games-and-demos.html">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://limoniter.com/aaa-manual/16-converting-aa-games-and-demos.html">
+  <meta property="og:site_name" content="Limoniter">
+  <meta property="og:title" content="16. Converting AA games and demos · The AAA Programming Manual">
+  <meta property="og:description" content="You have a game or a demo for the A1200 or A4000, and its source.">
+  <meta property="og:image" content="https://limoniter.com/images/social.png">
+  <link rel="icon" type="image/png" href="../images/icon.png">
+  <link rel="stylesheet" href="../css/style.css">
+  <script src="../js/main.js" defer></script>
+</head>
+<body>
+  <!-- Made from data/aaa-manual/16-converting-aa-games-and-demos.md by tools/make-howtocode.py. Change that file, not this one. -->
+  <a class="skip" href="#main">Skip to the content</a>
+
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="../index.html">
+        <img src="../images/icon.png" alt="" width="32" height="32">
+        <span>Limoniter</span>
+      </a>
+      <button class="menu-button" aria-expanded="false" aria-controls="nav">Menu</button>
+      <nav id="nav" class="nav">
+        <a href="../index.html#ide">IDE</a>
+        <a href="../index.html#features">Everyday work</a>
+        <a href="../index.html#retro">Older computers</a>
+        <a href="../index.html#machines">Machines</a>
+        <a href="../index.html#send">Send to device</a>
+        <a href="../index.html#screens">Screenshots</a>
+        <a href="../index.html#get">Download</a>
+        <a href="../whats-new.html">What's new</a>
+        <a href="index.html">Guide</a>
+        <a href="https://github.com/jolyonralph/limoniter" class="nav-github">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="section article guide">
+    <div class="wrap guide-layout">
+      <nav class="guide-pages" aria-label="The guide">
+        <p class="guide-pages-title">The AAA Programming Manual</p>
+        <ol>
+<li><a href="index.html">The AAA Programming Manual</a></li>
+<li><a href="01-introduction.html">1. Introduction</a></li>
+<li><a href="02-the-machine.html">2. The machine</a></li>
+<li><a href="03-a-first-program.html">3. A first program, with the system</a></li>
+<li><a href="04-drawing-and-pixels.html">4. Drawing and pixels</a></li>
+<li><a href="05-programs-for-every-amiga.html">5. Programs for every Amiga</a></li>
+<li><a href="06-taking-the-hardware.html">6. Taking the hardware</a></li>
+<li><a href="07-the-display.html">7. The display</a></li>
+<li><a href="08-the-copper.html">8. The copper</a></li>
+<li><a href="09-the-blitter.html">9. The blitter</a></li>
+<li><a href="10-sprites-and-the-overlay.html">10. Sprites and the overlay</a></li>
+<li><a href="11-sound.html">11. Sound</a></li>
+<li><a href="12-genlock.html">12. Genlock</a></li>
+<li><a href="13-discs-and-disks.html">13. Discs and disks</a></li>
+<li><a href="14-the-dsp.html">14. The DSP3210</a></li>
+<li><a href="15-speed-and-timing.html">15. Speed and timing</a></li>
+<li><a href="16-converting-aa-games-and-demos.html" aria-current="page">16. Converting AA games and demos</a></li>
+<li><a href="17-registers.html">17. Index of registers</a></li>
+<li><a href="18-calls.html">18. Index of calls</a></li>
+<li><a href="19-what-isnt-certain.html">19. What isn&#x27;t certain</a></li>
+        </ol>
+      </nav>
+      <div class="guide-page">
+        <p class="back"><a href="../index.html">‹ Limoniter</a></p>
+        <h1>16. Converting AA games and demos</h1>
+        <div class="article-lead">
+<p>You have a game or a demo for the A1200 or A4000, and its source. This chapter gets it running on AAA, and then makes it worth having done.</p>
+<p><strong>A program that opens its screens by the system needs nothing.</strong> It runs, and in <a href="05-programs-for-every-amiga.html">chapter 5</a>'s way it can have AAA's screens too. The rest of this is about programs that go to the chips.</p>
+        </div>
+<nav class="contents" aria-label="On this page">
+<ul>
+<li><a href="#why-it-doesn-t-just-run">Why it doesn't just run</a></li>
+<li><a href="#a-game-to-convert">A game to convert</a></li>
+<li><a href="#step-1-make-it-run-still-in-planes">Step 1: make it run, still in planes</a></li>
+<li><a href="#step-2-pixels-and-not-planes">Step 2: pixels, and not planes</a></li>
+<li><a href="#timing">Timing</a></li>
+<li><a href="#other-things-that-catch-people">Other things that catch people</a></li>
+<li><a href="#how-long-does-it-take">How long does it take?</a></li>
+</ul>
+</nav>
+<h2 id="why-it-doesn-t-just-run">Why it doesn't just run</h2>
+<p>AAA was made to run what was written for OCS and ECS. <strong>It doesn't have AA's additions.</strong> The two were designed side by side, and where AA found room in an old register, AAA has often put something else there:</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Register</th>
+<th scope="col">On AA</th>
+<th scope="col">On AAA</th>
+</tr></thead><tbody>
+<tr>
+<th scope="row"><code>$07C</code></th>
+<td><code>LISAID</code>, <code>$F8</code> below</td>
+<td><code>MONICAID</code>, <code>$F0</code>. So the program says that it needs AGA, and stops</td>
+</tr>
+<tr>
+<th scope="row"><code>$1FC</code></th>
+<td><code>FMODE</code>: how wide fetches are, and sprites</td>
+<td>Nothing there. A write does nothing</td>
+</tr>
+<tr>
+<th scope="row"><code>BPLCON0</code> bit 0</th>
+<td>lets a few bits of <code>BPLCON3</code> work</td>
+<td>lets <strong>all of AAA's</strong> <code>BPLCON3</code> work</td>
+</tr>
+<tr>
+<th scope="row"><code>BPLCON3</code> bits 15–13</th>
+<td>the bank of 32 colours</td>
+<td>line repeats, and the kind of pixel</td>
+</tr>
+<tr>
+<th scope="row"><code>BPLCON3</code> bit 9</th>
+<td>the lower half of a colour (<code>LOCT</code>)</td>
+<td>part of the <strong>pixel clock</strong></td>
+</tr>
+<tr>
+<th scope="row"><code>BPLCON4</code> 15–8</th>
+<td>turns pens over</td>
+<td>the same, but only with <code>BASEN</code></td>
+</tr>
+<tr>
+<th scope="row"><code>BPLCON4</code> 7–0</th>
+<td>the sprites' colours</td>
+<td>the same</td>
+</tr>
+<tr>
+<th scope="row"><code>BPLCON0</code> bit 4</th>
+<td>the eighth plane</td>
+<td>the same</td>
+</tr>
+</tbody></table></div>
+<p>So a palette written AA's way sets the wrong 32 colours eight times over, and while it's at it changes the pixel clock and the kind of picture. This is <code>ch16_before.s</code> on an AAA machine, with only its ID check changed:</p>
+<figure class="guide-shot"><img src="images/convert-raw.png" alt="Black, with a few dashes and a red line" loading="lazy"></figure>
+<h2 id="a-game-to-convert">A game to convert</h2>
+<p><a href="examples/ch16_before.s"><code>examples/ch16_before.s</code></a> is a piece of a game for the A1200, written as many were: eight interleaved planes at 320x256, ten balls by the blitter through masks, a sky by the copper in 24-bit colours, and a sprite 64 wide. Run it with the Amiga set to A1200. <a href="examples/ch16_after.s"><code>examples/ch16_after.s</code></a> is the same for AAA. Both include <code>ch16_art.i</code>, the pictures "from the game's disk", which are in planes.</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Before, on an A1200</th>
+<th scope="col">After, on the AAA Amiga</th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">!<a href="images/convert-before.png">Ten balls over stripes. The border's white nearly to the bottom</a></th>
+<td>!<a href="images/convert-after.png">The same. The border's white for a short way</a></td>
+</tr>
+</tbody></table></div>
+<p>The white in the border is how long it takes to draw a frame: to line 288 of 313 on an A1200, and to line 75 on AAA. There's no room for an eleventh ball in the first. In the second there's room for dozens.</p>
+<p>Do it in two steps, and have it running after the first.</p>
+<h2 id="step-1-make-it-run-still-in-planes">Step 1: make it run, still in planes</h2>
+<p>Six changes, and none of them to the drawing:</p>
+<ol class="steps"><li><strong>The ID.</strong> Look for AAA by <code>VPOSR</code> (<a href="02-the-machine.html">chapter 2</a>). Keep the check for AA beside it if you want one program for both.</li><li><strong>Clear bit 0 of <code>BPLCON0</code>.</strong> <code>BPLCON3</code> is then as harmless as on ECS, whatever's written to it. <code>$0211</code> becomes <code>$0210</code>.</li><li><strong>The palette.</strong> 256 longwords to <code>COLORNW</code>, and that's all. It replaces the loop with eight banks and two halves:</li></ol>
+<p>``<code>asm lea	Palette,a0 lea	COLORNW(a5),a1 move.w	#255,d0 .colour: move.l	(a0)+,(a1)+ dbra	d0,.colour </code>``</p>
+<ol class="steps" start="4"><li><strong><code>DDFSTOP</code>.</strong> With <code>FMODE</code> at 3 an AA program fetches in lots of 64 pixels, and its <code>DDFSTOP</code> is where the last lot begins: <code>$B8</code> or thereabouts, for 320 pixels. AAA goes by what it says. Use ECS's numbers: <code>$38</code> to <code>$D0</code>.</li><li><strong>The low halves of colours in copper lists.</strong> Take out the <code>LOCT</code> ones. What's left has 12 bits. That will do until step 2.</li><li><strong>Wide sprites.</strong> Turn them off for now.</li></ol>
+<p>That's enough for this:</p>
+<figure class="guide-shot"><img src="images/convert-planes.png" alt="The game with its sky in bands and no sprite" loading="lazy"></figure>
+<p>It's right, except for the bands in the sky and the sprite. It's also no faster, since the old blitter and eight planes are what they always were. Now you have something that works, to compare every later change with.</p>
+<p><strong>Check your copper list as well.</strong> On AA the copper may write some registers without <code>COPCON</code>, and here it may write the same ones as on ECS.</p>
+<h2 id="step-2-pixels-and-not-planes">Step 2: pixels, and not planes</h2>
+<h3 id="the-artwork">The artwork</h3>
+<p>Don't draw it again, and don't convert it by hand. Turn it into pixels as it's loaded:</p>
+<div class="code-block"><pre><code>	lea	Back,a0			; interleaved planes
+	lea	Clean,a1		; a byte to a pixel
+	moveq	#320/8,d0
+	move.w	#256,d1
+	bsr	PlanesToPixels</code></pre></div>
+<p>The routine is in <code>ch16_after.s</code>. It's slow, taking about two seconds for a whole screen on the 68030, so a finished game would save the converted files. The memory's the same: eight planes and one of bytes are equally large.</p>
+<p>The planes can be in fast RAM now, and only the pixels need video RAM.</p>
+<p><strong>Pictures of 16 or 32 colours</strong> needn't become 8 bits. Half 4 takes half as much, if the whole display's 16 colours, and otherwise they can have their own 16 pens of the 256: convert to bytes and add 16, 32 and so on.</p>
+<h3 id="the-masks">The masks</h3>
+<p>A mask becomes a byte to a pixel, <code>$FF</code> or 0. If pen 0 is what's clear, the picture makes its own:</p>
+<div class="code-block"><pre><code>.mask:	tst.b	(a0)+
+	sne	(a1)+
+	dbra	d0,.mask</code></pre></div>
+<h3 id="the-blits">The blits</h3>
+<p>This is where the time was. Here's one ball before:</p>
+<div class="code-block"><pre><code>	mulu.w	#320,d1			; the line, in interleaved planes
+	move.w	d0,d2
+	lsr.w	#4,d2			; the word
+	add.w	d2,d2
+	...
+	and.w	#15,d0
+	ror.w	#4,d0			; the shift, in both control words
+	move.w	d0,$42(a5)
+	or.w	#$0FCA,d0
+	move.w	d0,$40(a5)
+	move.l	#Mask,$50(a5)
+	move.l	#Ball,$4C(a5)
+	lea	(a2,d1.l),a0
+	move.l	a0,$48(a5)
+	move.l	a0,$54(a5)
+	move.w	#(256&lt;&lt;6)|3,$58(a5)	; 32 lines of 8 planes, 3 words</code></pre></div>
+<p>and after:</p>
+<div class="code-block"><pre><code>	swap	d0
+	move.w	d1,d0			; across, and down
+	move.l	d0,BLTDORGX(a5)
+	move.l	#THROUGH,BLTFUNCX(a5)</code></pre></div>
+<p>The rest is written once a frame, for it's the same for all. Throw away the third word, the last word mask, the modulo of −2, and whatever drew at sixteen shifts from sixteen copies.</p>
+<p><strong>Going off the edge</strong> is easier too. Take what's outside from the size and add it to the source's origin, one pixel at a time if you like.</p>
+<p>If your game's blits come from an interrupt or a queue, look at <a href="09-the-blitter.html">chaining</a>. It does the same with no processor.</p>
+<h3 id="the-copper">The copper</h3>
+<p>Use the new kind, and turn on <code>COPENX</code> where you had <code>COPEN</code>. A list converts line by line:</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col"></th>
+<th scope="col">Before</th>
+<th scope="col">After</th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">Wait for line 300</th>
+<td>two WAITs, for 255 and then 44</td>
+<td>one</td>
+</tr>
+<tr>
+<th scope="row">A colour of 24 bits</th>
+<td>four MOVEs, with the banks</td>
+<td>one</td>
+</tr>
+<tr>
+<th scope="row">Sixteen colours</th>
+<td>up to 34</td>
+<td>one, with sixteen longwords</td>
+</tr>
+<tr>
+<th scope="row">Plane pointers</th>
+<td>16</td>
+<td>one</td>
+</tr>
+</tbody></table></div>
+<p><strong>A split in the middle of a line</strong> has to go: a different scroll or set of planes on the left and the right. Those registers count from the next line now (<a href="07-the-display.html">chapter 7</a>). Make it with two playfields, the overlay or a sprite. Splits by colour alone work, though they may wander a little. So do all splits between one line and another.</p>
+<p>The same goes for sprites used twice on one line, and for writing <code>BPL1DAT</code> by the copper.</p>
+<h3 id="the-sprites">The sprites</h3>
+<p>The picture's data stay as they are. What changes:</p>
+<ul><li><code>FMODE</code> said how wide, and <code>SPRxPOSX</code> does now. Put it in the copper list too.</li><li>The position's two words of split-up bits become two longwords of plain numbers.</li><li>Wide ones begin at a multiple of 16. AA was happy with 8.</li><li>Across is in high resolution pixels, so twice what you had, and the finer pixels are there if you want them.</li></ul>
+<h3 id="scrolling">Scrolling</h3>
+<p>The pointer moves by a longword, which is 4 pixels of a byte each, and <code>BPLCON1</code> does the 0 to 3 between. On AA with <code>FMODE</code> it was 64 and 0 to 63. Pictures wider than the screen, extra columns at the edge, and wrapping round all work the same.</p>
+<h3 id="chunky-to-planar">Chunky to planar</h3>
+<p>A 3D game or demo for AA has a routine that turns its pixels into planes, and it's often a third of its time. <strong>Delete it.</strong> Have the drawing go to a buffer in fast RAM, and copy it. Or draw straight to the screen, if nothing's drawn twice. The kind of pixel can be 16 bits, and then lighting needs no palette.</p>
+<p>If the pixels were for HAM8, use 16 bits or hybrid. There's nothing to work out from one to the next.</p>
+<h3 id="sound">Sound</h3>
+<p>A player for Paula goes on working. Leave it. Later, the other four channels are a good place for effects: they can't cut into the music.</p>
+<h2 id="timing">Timing</h2>
+<p>Keep the PAL display to begin with (<code>TELEVISION equ 1</code>), as the example does. The game's then at 50 frames a second, and all its speeds are right. 640x480 and 320x240 are 60, so a game that counts frames runs a fifth fast. When everything works, change it to go by time, and then choose your screen.</p>
+<p><strong>Loops that wait by counting</strong> were wrong on an A4000 already. They're worse on a 68060. Look for <code>dbra</code> with nothing in it.</p>
+<h2 id="other-things-that-catch-people">Other things that catch people</h2>
+<ul><li><strong>Memory.</strong> There's 4 MB of video RAM where the A1200 had 2 of chip, and always fast RAM. A program that loads all of itself into chip RAM works, but slowly: change its sections.</li><li><strong>Self-modifying code</strong> and code you've loaded yourself need the cache cleared: <code>CacheClearU</code> before the system's stopped, or <code>cpusha</code> and <code>cinva</code> by processor afterwards.</li><li><strong><code>BPLCON0</code> and <code>BEAMCON0</code> written to by habit.</strong> Modes of your own (DblPAL and such) need AAA's registers and lock. Without that the write does nothing.</li><li><strong>The disk.</strong> Your loader gets high-density drives with the ordinary disks in them. If it reads tracks itself it'll go on doing so.</li><li><strong><code>$DFF0xx</code> through a mirror.</strong> The registers are at <code>$DFF000</code> to <code>$DFFFFF</code> now. A program that used <code>$DFFxxx</code> with the wrong middle digit, since it came to the same, now gets another register.</li></ul>
+<h2 id="how-long-does-it-take">How long does it take?</h2>
+<p>The before and after here are the honest measure. Of the program's parts, the arithmetic of words, shifts and interleaved planes went, the copper list got shorter, <code>PlanesToPixels</code> was added, and what decides where things go wasn't touched. A real game is mostly that last part.</p>
+<p>---</p>
+        <nav class="pager" aria-label="Back and next">
+<a class="pager-back" href="15-speed-and-timing.html"><span>Back</span>15. Speed and timing</a>
+<a class="pager-next" href="17-registers.html"><span>Next</span>17. Index of registers</a>
+        </nav>
+      </div>
+    </div>
+  </main>
+
+  <footer class="bottom">
+    <div class="wrap bottom-inner">
+      <p><img src="../images/icon.png" alt="" width="20" height="20"> The AAA Programming Manual is CC0: copy it, change it, use it for anything. Limoniter is free software under the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>.</p>
+      <p><a href="../index.html#name">Why is it called Limoniter?</a> · <a href="https://github.com/jolyonralph/limoniter">GitHub</a> · <a href="../features.html">Full feature list</a> · <a href="../formats.html">File formats</a> · <a href="../whats-new.html">What's new</a> · <a href="../compare.html">How it compares</a></p>
+    </div>
+  </footer>
+
+  <dialog class="lightbox" aria-label="Screenshot">
+    <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    <img alt="">
+  </dialog>
+</body>
+</html>

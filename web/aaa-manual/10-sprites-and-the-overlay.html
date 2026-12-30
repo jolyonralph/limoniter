@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>10. Sprites and the overlay · The AAA Programming Manual</title>
+  <meta name="description" content="10. Sprites and the overlay">
+  <link rel="canonical" href="https://limoniter.com/aaa-manual/10-sprites-and-the-overlay.html">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://limoniter.com/aaa-manual/10-sprites-and-the-overlay.html">
+  <meta property="og:site_name" content="Limoniter">
+  <meta property="og:title" content="10. Sprites and the overlay · The AAA Programming Manual">
+  <meta property="og:description" content="10. Sprites and the overlay">
+  <meta property="og:image" content="https://limoniter.com/images/social.png">
+  <link rel="icon" type="image/png" href="../images/icon.png">
+  <link rel="stylesheet" href="../css/style.css">
+  <script src="../js/main.js" defer></script>
+</head>
+<body>
+  <!-- Made from data/aaa-manual/10-sprites-and-the-overlay.md by tools/make-howtocode.py. Change that file, not this one. -->
+  <a class="skip" href="#main">Skip to the content</a>
+
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="../index.html">
+        <img src="../images/icon.png" alt="" width="32" height="32">
+        <span>Limoniter</span>
+      </a>
+      <button class="menu-button" aria-expanded="false" aria-controls="nav">Menu</button>
+      <nav id="nav" class="nav">
+        <a href="../index.html#ide">IDE</a>
+        <a href="../index.html#features">Everyday work</a>
+        <a href="../index.html#retro">Older computers</a>
+        <a href="../index.html#machines">Machines</a>
+        <a href="../index.html#send">Send to device</a>
+        <a href="../index.html#screens">Screenshots</a>
+        <a href="../index.html#get">Download</a>
+        <a href="../whats-new.html">What's new</a>
+        <a href="index.html">Guide</a>
+        <a href="https://github.com/jolyonralph/limoniter" class="nav-github">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="section article guide">
+    <div class="wrap guide-layout">
+      <nav class="guide-pages" aria-label="The guide">
+        <p class="guide-pages-title">The AAA Programming Manual</p>
+        <ol>
+<li><a href="index.html">The AAA Programming Manual</a></li>
+<li><a href="01-introduction.html">1. Introduction</a></li>
+<li><a href="02-the-machine.html">2. The machine</a></li>
+<li><a href="03-a-first-program.html">3. A first program, with the system</a></li>
+<li><a href="04-drawing-and-pixels.html">4. Drawing and pixels</a></li>
+<li><a href="05-programs-for-every-amiga.html">5. Programs for every Amiga</a></li>
+<li><a href="06-taking-the-hardware.html">6. Taking the hardware</a></li>
+<li><a href="07-the-display.html">7. The display</a></li>
+<li><a href="08-the-copper.html">8. The copper</a></li>
+<li><a href="09-the-blitter.html">9. The blitter</a></li>
+<li><a href="10-sprites-and-the-overlay.html" aria-current="page">10. Sprites and the overlay</a></li>
+<li><a href="11-sound.html">11. Sound</a></li>
+<li><a href="12-genlock.html">12. Genlock</a></li>
+<li><a href="13-discs-and-disks.html">13. Discs and disks</a></li>
+<li><a href="14-the-dsp.html">14. The DSP3210</a></li>
+<li><a href="15-speed-and-timing.html">15. Speed and timing</a></li>
+<li><a href="16-converting-aa-games-and-demos.html">16. Converting AA games and demos</a></li>
+<li><a href="17-registers.html">17. Index of registers</a></li>
+<li><a href="18-calls.html">18. Index of calls</a></li>
+<li><a href="19-what-isnt-certain.html">19. What isn&#x27;t certain</a></li>
+        </ol>
+      </nav>
+      <div class="guide-page">
+        <p class="back"><a href="../index.html">‹ Limoniter</a></p>
+        <h1>10. Sprites and the overlay</h1>
+        <div class="article-lead">
+
+        </div>
+<nav class="contents" aria-label="On this page">
+<ul>
+<li><a href="#sprites">Sprites</a></li>
+<li><a href="#the-overlay">The overlay</a></li>
+</ul>
+</nav>
+<h2 id="sprites">Sprites</h2>
+<p>There are still eight, with two planes each, or fifteen colours to a pair. What's new:</p>
+<ul><li>32, 64 or 128 pixels wide, or 16 by the old registers;</li><li>pixels as fine as high resolution's, or twice that;</li><li>one can be repeated across the line, up to 64 times, for nothing;</li><li>their positions are whole numbers in whole registers.</li></ul>
+<p><a href="examples/ch10_sprites.s"><code>examples/ch10_sprites.s</code></a> has one of each.</p>
+<figure class="guide-shot"><img src="images/sprites.png" alt="A disc, a row of slopes, a block of stripes and a striped band, on a chequer" loading="lazy"></figure>
+<h3 id="in-memory">In memory</h3>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col"></th>
+<th scope="col">32 wide</th>
+<th scope="col">64</th>
+<th scope="col">128</th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">Position, <code>SPRxPOSX</code></th>
+<td>4 bytes</td>
+<td>8</td>
+<td>16</td>
+</tr>
+<tr>
+<th scope="row">Control, <code>SPRxCTLX</code></th>
+<td>4</td>
+<td>8</td>
+<td>16</td>
+</tr>
+<tr>
+<th scope="row">Each line: plane 1, then plane 2</th>
+<td>4 and 4</td>
+<td>8 and 8</td>
+<td>16 and 16</td>
+</tr>
+<tr>
+<th scope="row">The end: two of nothing</th>
+<td>4 and 4</td>
+<td>8 and 8</td>
+<td>16 and 16</td>
+</tr>
+</tbody></table></div>
+<p>Position and control are a longword each at the start of their space, and what's after them isn't used.</p>
+<p><strong>Position:</strong> the first line in bits 26 to 16, and the line after the last in bits 10 to 0. Bit 28 makes it 128 wide, and bit 27 makes it 64.</p>
+<p><strong>Control:</strong></p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Bits</th>
+<th scope="col"></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">10–0</th>
+<td>the first pixel across, in high resolution</td>
+</tr>
+<tr>
+<th scope="row">16</th>
+<td>fine pixels</td>
+</tr>
+<tr>
+<th scope="row">22–17</th>
+<td>how many more times it's shown</td>
+</tr>
+<tr>
+<th scope="row">23</th>
+<td>on the odd one of a pair: joined, fifteen colours</td>
+</tr>
+<tr>
+<th scope="row">24</th>
+<td>every other repeat is turned round</td>
+</tr>
+<tr>
+<th scope="row">25</th>
+<td>shown in the border too</td>
+</tr>
+</tbody></table></div>
+<h3 id="three-mistakes">Three mistakes</h3>
+<p><strong>The width has to be known before the first fetch.</strong> Andrea reads the position by the width that the register has then. So write each <code>SPRxPOSX</code> in your copper list, with only the width in it. Without that a wide sprite is read wrongly from its first longword, and you get rubbish.</p>
+<p><strong>Wide ones need an address that's a multiple of 16.</strong> A section begins at a multiple of 8. Ask for 16 bytes more than you need, and round up, as the example does.</p>
+<p><strong>Point all eight somewhere.</strong> The DMA's on for all or none. Those you don't use need a few longwords of zeros.</p>
+<h3 id="colours">Colours</h3>
+<p>Sprites start at pen 16, both odd and even, four to a pair: 17 to 19 for sprites 0 and 1, 21 to 23 for 2 and 3, and so on. <code>BPLCON4</code> or <code>BPLOFFN</code> moves them. A joined pair uses 17 to 31, and takes its place from the odd one's setting <em>(chosen)</em>.</p>
+<p>Limoniter's paint program makes sprites like these from a picture: New picture, Amiga AAA, and one of the sprites there; then File, Export, Amiga sprites.</p>
+<h3 id="in-front-or-behind">In front or behind</h3>
+<p><code>BPLCON2</code>, as ever. The chunky picture is playfield 1, and the overlay is playfield 2.</p>
+<p>A sprite's DMA comes once a line and is shown on the next. So it can't be used twice on the same line by moving it. Lower down it can, by a second position after its first picture, as on every Amiga. For many across, use repeats or the blitter.</p>
+<h2 id="the-overlay">The overlay</h2>
+<p>A chunky picture can have one plane in front of it, with its own memory: words that scroll over a game, or a panel, without touching the picture below.</p>
+<ol class="steps"><li>In <code>BPLCON0</code>, set <code>DUAL</code> as well.</li><li>Put its address in the second plane's pointer, <code>BPL1PTX+4</code>.</li><li>Set <code>OVRLAYEN</code> in <code>DMACONX</code>.</li><li>Bit 6 of <code>BPLCON2</code> puts it in front.</li></ol>
+<p>It's drawn in pen 9, or pen 1 with BASEN's offset added.</p>
+<p>It's fetched 16 bytes at a time, and each line brings one lot more than it shows. So for 640 pixels a line of it is <strong>96 bytes</strong> and not 80, at an address that's a multiple of 16.</p>
+<p>For a strip, turn <code>OVRLAYEN</code> on at its first line and off after its last. The example does. The last bits fetched go on showing, so make the last line empty.</p>
+<p>*Scrolling it by <code>BPLCON1</code> isn't emulated.* Scroll by drawing it, or by its address, 128 pixels at a time.</p>
+<p>---</p>
+        <nav class="pager" aria-label="Back and next">
+<a class="pager-back" href="09-the-blitter.html"><span>Back</span>9. The blitter</a>
+<a class="pager-next" href="11-sound.html"><span>Next</span>11. Sound</a>
+        </nav>
+      </div>
+    </div>
+  </main>
+
+  <footer class="bottom">
+    <div class="wrap bottom-inner">
+      <p><img src="../images/icon.png" alt="" width="20" height="20"> The AAA Programming Manual is CC0: copy it, change it, use it for anything. Limoniter is free software under the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>.</p>
+      <p><a href="../index.html#name">Why is it called Limoniter?</a> · <a href="https://github.com/jolyonralph/limoniter">GitHub</a> · <a href="../features.html">Full feature list</a> · <a href="../formats.html">File formats</a> · <a href="../whats-new.html">What's new</a> · <a href="../compare.html">How it compares</a></p>
+    </div>
+  </footer>
+
+  <dialog class="lightbox" aria-label="Screenshot">
+    <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    <img alt="">
+  </dialog>
+</body>
+</html>

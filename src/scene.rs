@@ -546,7 +546,7 @@ pub fn main_file(files: &[PathBuf]) -> Option<&PathBuf> {
         match ending(name).as_str() {
             "adf" | "adz" | "dms" | "d64" | "d71" | "d81" | "g64" | "st" | "msa" | "dsk" | "atr" | "xfd" | "trd" | "ipf" => 0,
             "t64" | "tap" | "tzx" | "z80" | "sna" | "cas" | "cdt" => 1,
-            "prg" | "tos" | "exe" | "com" | "bin" | "rom" | "sid" | "mod" | "xm" | "ym" | "sap" => 2,
+            "prg" | "tos" | "exe" | "com" | "bin" | "rom" | "sid" | "mod" | "med" | "xm" | "ym" | "sap" => 2,
             "txt" | "nfo" | "diz" | "doc" | "md" | "gif" | "png" | "jpg" | "info" | "readme" => 9,
             _ => 3,
         }

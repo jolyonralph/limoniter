@@ -1,7 +1,7 @@
 //! A better HAM encoder for Paint: look-ahead over the next few pixels, dithering that only pushes error right and
 //! down, a base palette chosen for HAM, and the error measure for showing before and after.
 //!
-//! HAM values are one byte a pixel: `(control << bits) | data`, `bits` 4 for HAM6 and 6 for HAM8. Control 0 takes the
+//! HAM values are `(control << bits) | data`, `bits` 4 for HAM6, 6 for HAM8 and 8 for AAA's HAM10. Control 0 takes the
 //! base colour `data`; 1, 2 and 3 change the held colour's blue, red or green level to `data`. A row starts from base
 //! colour 0.
 
@@ -67,11 +67,20 @@ fn widen4(level: u8) -> u8 {
     (level << 4) | level
 }
 
+/// A gun's level after a pixel has changed it: HAM8 can only change the upper six bits, and HAM10 changes all eight.
+pub fn changed(old: u8, data: u8, bits: u32) -> u8 {
+    match bits {
+        4 => widen4(data),
+        8 => data,
+        _ => (data << 2) | (old & 3),
+    }
+}
+
 /// One pixel's value applied to the held colour, as the hardware does.
-fn apply(held: Rgb, value: u8, base: &[Rgb], bits: u32) -> Rgb {
+fn apply(held: Rgb, value: u16, base: &[Rgb], bits: u32) -> Rgb {
     let control = u32::from(value) >> bits;
-    let data = value & ((1u32 << bits) - 1) as u8;
-    let level = |old: u8| if bits == 4 { widen4(data) } else { (data << 2) | (old & 3) };
+    let data = (value & ((1 << bits) - 1)) as u8;
+    let level = |old: u8| changed(old, data, bits);
     let mut c = held;
     match control {
         0 => c = base[data as usize],
@@ -83,7 +92,7 @@ fn apply(held: Rgb, value: u8, base: &[Rgb], bits: u32) -> Rgb {
 }
 
 /// Decodes values to colours (exactly as the Amiga does), row-major.
-pub fn decode(values: &[u8], width: usize, palette: &[Rgb], bits: u32) -> Vec<Rgb> {
+pub fn decode(values: &[u16], width: usize, palette: &[Rgb], bits: u32) -> Vec<Rgb> {
     let base = usable(palette, bits);
     let mut out = Vec::with_capacity(values.len());
     for row in values.chunks(width.max(1)) {
@@ -97,7 +106,7 @@ pub fn decode(values: &[u8], width: usize, palette: &[Rgb], bits: u32) -> Vec<Rg
 }
 
 /// The mean error (Oklab distance) between a picture and its HAM values, for showing before/after.
-pub fn error(rgb: &[Rgb], values: &[u8], width: usize, palette: &[Rgb], bits: u32) -> f32 {
+pub fn error(rgb: &[Rgb], values: &[u16], width: usize, palette: &[Rgb], bits: u32) -> f32 {
     if rgb.is_empty() {
         return 0.0;
     }
@@ -110,7 +119,7 @@ pub fn error(rgb: &[Rgb], values: &[u8], width: usize, palette: &[Rgb], bits: u3
 #[derive(Clone, Copy)]
 struct Choice {
     err: f32,
-    value: u8,
+    value: u16,
     colour: Rgb,
 }
 
@@ -137,24 +146,24 @@ impl Coder {
     }
 
     fn base_choice(&self, i: u8, err: f32) -> Choice {
-        Choice { err, value: i, colour: self.base[i as usize] }
+        Choice { err, value: u16::from(i), colour: self.base[i as usize] }
     }
 
     /// The modify of `channel` (0 red, 1 green, 2 blue) to data `data`.
     fn modify(&self, held: Rgb, channel: usize, data: u8, target: [f32; 3]) -> Choice {
-        let control = [2u8, 3, 1][channel];
+        let control = [2u16, 3, 1][channel];
         let mut colour = held;
-        colour[channel] = if self.bits == 4 { widen4(data) } else { (data << 2) | (held[channel] & 3) };
+        colour[channel] = changed(held[channel], data, self.bits);
         let _ = target;
-        Choice { err: 0.0, value: (control << self.bits) | data, colour }
+        Choice { err: 0.0, value: (control << self.bits) | u16::from(data), colour }
     }
 
     /// The data that brings a channel nearest the wanted level, as a real number (before rounding).
     fn wanted(&self, held: Rgb, channel: usize, want: f32) -> f32 {
-        if self.bits == 4 {
-            want / 17.0
-        } else {
-            (want - f32::from(held[channel] & 3)) / 4.0
+        match self.bits {
+            4 => want / 17.0,
+            8 => want,
+            _ => (want - f32::from(held[channel] & 3)) / 4.0,
         }
     }
 
@@ -182,7 +191,7 @@ fn clamp_rgb(p: [f32; 3]) -> [f32; 3] {
 /// Encodes `rgb` (row-major, `width` wide) to HAM values with `palette`'s first 2^bits colours. Rows in `rows` only,
 /// each from `from_x[row]` (values left of it are taken from `values` as they are, and set the held colour there).
 #[allow(clippy::too_many_arguments)]
-pub fn encode_rows(rgb: &[Rgb], width: usize, palette: &[Rgb], bits: u32, values: &mut [u8], rows: Range<usize>, from_x: &dyn Fn(usize) -> usize, o: &Options) {
+pub fn encode_rows(rgb: &[Rgb], width: usize, palette: &[Rgb], bits: u32, values: &mut [u16], rows: Range<usize>, from_x: &dyn Fn(usize) -> usize, o: &Options) {
     if width == 0 {
         return;
     }
@@ -195,7 +204,11 @@ pub fn encode_rows(rgb: &[Rgb], width: usize, palette: &[Rgb], bits: u32, values
     let coder = Coder { bits, base_lab: base.iter().map(|&c| lab8(c)).collect(), base };
     let diffusion = o.dither.is_diffusion() && o.strength > 0.0;
     let patterned = matches!(o.dither, Dither::Ordered | Dither::BlueNoise | Dither::VoidAndCluster) && o.strength > 0.0;
-    let step = if bits == 4 { 17.0 } else { 4.0 };
+    let step = match bits {
+        4 => 17.0,
+        8 => 1.0,
+        _ => 4.0,
+    };
     let look = o.look_ahead;
     // Error diffusion works on a copy of the rows being done, pushing error to the right and down within them.
     let mut work: Vec<[f32; 3]> = if diffusion { rgb[rows.start * width..rows.end * width].iter().map(|&c| c.map(f32::from)).collect() } else { Vec::new() };
@@ -304,7 +317,7 @@ pub fn encode_rows(rgb: &[Rgb], width: usize, palette: &[Rgb], bits: u32, values
     }
 }
 
-/// The snap to what the hardware's palette holds: 4 bits for HAM6, 8 for HAM8.
+/// The snap to what the hardware's palette holds: 4 bits for HAM6, 8 for the others.
 fn snap(bits: u32) -> impl Fn([f32; 3]) -> Rgb {
     move |c: [f32; 3]| {
         c.map(|v| {
@@ -316,7 +329,7 @@ fn snap(bits: u32) -> impl Fn([f32; 3]) -> Rgb {
 
 /// How well a base palette serves a picture, from a quick encode: the total error, and each pixel's own error.
 fn judge(rgb: &[Rgb], width: usize, palette: &[Rgb], bits: u32) -> (f64, Vec<f32>) {
-    let mut values = vec![0u8; rgb.len()];
+    let mut values = vec![0u16; rgb.len()];
     let height = rgb.len() / width;
     encode_rows(rgb, width, palette, bits, &mut values, 0..height, &|_| 0, &Options::quick());
     let shown = decode(&values, width, palette, bits);

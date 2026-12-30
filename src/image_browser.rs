@@ -28,6 +28,8 @@ struct Level {
 pub(super) struct ImageBrowser {
     levels: Vec<Level>,
     selected: Option<usize>,
+    /// Whether that was chosen, rather than being the first there is.
+    picked: bool,
     problem: Option<String>,
     /// Whether the selected file is a document that can be converted or a picture that can be saved as PNG, kept
     /// for the place and entry it was found for.
@@ -105,7 +107,7 @@ enum BrowserAction {
 
 impl ImageBrowser {
     pub(super) fn new(name: String, volume: Box<dyn Volume>) -> Self {
-        let mut browser = Self { levels: Vec::new(), selected: None, problem: None, document: None, crunched: None, program: None, path: None, abilities: None, pending: Vec::new(), editing: None, undo: Vec::new(), free: None, changed: false, icons: None, tape_spot: None, combined: Vec::new(), repair: None, hp150: false, replace: None };
+        let mut browser = Self { levels: Vec::new(), selected: None, picked: false, problem: None, document: None, crunched: None, program: None, path: None, abilities: None, pending: Vec::new(), editing: None, undo: Vec::new(), free: None, changed: false, icons: None, tape_spot: None, combined: Vec::new(), repair: None, hp150: false, replace: None };
         browser.push(name, volume);
         browser
     }
@@ -168,6 +170,7 @@ impl ImageBrowser {
             }
         }
         self.selected = (!self.level().entries.is_empty()).then_some(0);
+        self.picked = false;
     }
 
     /// Where the browser is, from the image's own name down: images, archives and folders.
@@ -235,6 +238,7 @@ impl ImageBrowser {
     /// Chooses an entry, as a click on it does.
     pub(super) fn select(&mut self, index: usize) {
         self.selected = Some(index);
+        self.picked = true;
     }
 
     /// Whether the file at this place is crunched on the Amiga, and with what; read once when selected.
@@ -282,6 +286,11 @@ impl ImageBrowser {
             Some((own, acorn)) => (format!("{own}{}", acorn.suffix()), bytes, acorn.when()),
             None => (name, bytes, None),
         })
+    }
+
+    /// Whether a file was chosen by hand, not just the first in the list.
+    pub(super) fn file_picked(&self) -> bool {
+        self.picked && self.selected.and_then(|i| self.level().entries.get(i)).is_some_and(|entry| !entry.is_dir)
     }
 
     /// The file selected, taken out, if a file (not a folder) is selected.
@@ -522,11 +531,14 @@ impl ImageBrowser {
                     crate::access::describe(&row, &what);
                     if row.gained_focus() {
                         self.selected = Some(index);
+                        // The first can be given the keyboard with nobody having chosen it.
+                        self.picked |= index > 0;
                     }
                     if row.has_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
                         action = Some(BrowserAction::Open(index));
                     } else if row.clicked() {
                         self.selected = Some(index);
+                        self.picked = true;
                     }
                     if row.double_clicked() {
                         action = Some(BrowserAction::Open(index));
@@ -557,9 +569,11 @@ impl ImageBrowser {
             ui.ctx().input(|input| {
                 if input.key_pressed(Key::ArrowDown) && count > 0 {
                     self.selected = Some(self.selected.map_or(0, |i| (i + 1).min(count - 1)));
+                    self.picked = true;
                 }
                 if input.key_pressed(Key::ArrowUp) && count > 0 {
                     self.selected = Some(self.selected.map_or(0, |i| i.saturating_sub(1)));
+                    self.picked = true;
                 }
                 if input.key_pressed(Key::Enter) {
                     action = self.selected.map(BrowserAction::Open);

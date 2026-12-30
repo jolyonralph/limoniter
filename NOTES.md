@@ -856,3 +856,376 @@ roll, samples and keyboards needed nothing of their own. `whole SYNTH` says whic
   linear, that's one phaser over the whole, and the sends hear it.
 - Hard sync (`begin_again`) works its wave out as it goes and rounds each jump over two samples (polyBLEP).
 Not done: ring modulation, and an oscillator as a filter's modulator. The sounds were set by measuring.
+
+# The built-in Amiga (0.27)
+
+- The chips and the machine are the `amiga/` crate, the 68000 `m68000/`; neither knows of Limoniter. The design, and what's to be
+  measured on a real one, are in DESIGN-aaa.md.
+- `src/amiga_machine.rs` runs it on its own thread: the panel sends `Ask`s and takes `Shown` (picture, sound, lights). The speaker stays
+  with the panel, since a sound stream can't go to another thread everywhere. In tests and screenshots it's held, and `run` moves it on.
+- `src/amiga_machine_host.rs` is the panel. Kickstarts come from the cores' system folder, where Set up the Amiga puts them.
+- What was chosen is in `built-in-amiga.txt` beside the settings, never among them.
+- For a picture: `run-amiga:FRAMES` in LIMONITER_SHOT_STEPS, with an .adf open.
+- Drive speed: "As fast as possible" isn't in the chips. `Hardware::tick` waits half a millisecond after a DMA read is asked for, then
+  `Board::hurry_disk` puts the bits through Paula's own disk logic in one go. A program that reads bytes itself (DSKBYTR), and the head's
+  steps, are as slow as ever.
+- To do: the sound's own pace against the speaker's (nothing evens them out but the queue).
+
+The blitter giving way (30 Dec 2026): `Agnus::kept_waiting` counts only the clocks the blitter itself has kept the processor waiting, and the
+blitter is busy from the write to BLTSIZE. A real one is said to count every clock the processor waits, and to show busy late when the copper
+starts a blit just then, so that a copper WAIT for the blitter needs writing twice. Not changed yet: see IDEAS.
+
+Saved states (30 Dec 2026): the `kept/` crate's `Kept` trait and derive (`macros/`) keep every struct of a machine field by field, in order.
+`Kept::SHAPE` is a number made of all the fields' names and types, so a state only goes back into a program whose machine is the same inside.
+- **A new field in a machine is kept without a thought.** A struct needs `#[derive(limoniter_kept::Kept)]`, which the compiler asks for. What
+  mustn't be kept (a ROM, a file, a function, a debugger's things) has `#[kept(skip)]`, and stays as it is in the machine it goes back into.
+- `amiga/src/tests/states.rs` runs each machine on, puts it back in another and runs that on: every byte has to be the same.
+- `src/amiga_state_host.rs` is the file and the State menu. A state holds the floppies, but only names the hard disk and the CD.
+  The file: `Limoniter Amiga` and a byte 1, `About::SHAPE`, then one raw deflate stream of `About`, the machine's `SHAPE` and its fields.
+
+Sizes and models (30 Dec 2026): `aa::machine::Kind` is the A1200, A3000, A3000+ and A4000. An A3000 is `Set::Ecs` on the 32-bit board, with Lisa told
+to be a Denise (`Lisa::new(older)`). The A4000's IDE is at $DD2020 and its interrupt at $DD3020 (`gayle::BIG_PORT`); there was no Commodore A4000
+Kickstart to try it with, only AROS's, which starts on it. An unaccelerated machine's fast RAM is an autoconfig board at $200000.
+
+LimStart 1.3 (29 Dec 2026): `data/limstart/limstart-1.3.rom` is a copy of `/root/limstart/build/limstart-1.3.rom`, an option of the A500's
+to try it with. Bundled with 0.27 (the user's OK, 30 Dec 2026), built from a clone's last commit. Copy the ROM again for a newer one, and change its README's date; its source stays where it is, and nothing about it is
+written here.
+
+Its debugger (29 Dec 2026): `src/amiga_own_debug.rs`, on the machine's own thread, for every model.
+- The machine crates give it `amiga/src/debug.rs`'s `Debugged`: an instruction at a time (`one`), registers, memory looked at with nothing
+  disturbed, and what the chips are doing. `m68030/src/watched.rs` is the bus that tells of data read and written. A machine with nothing to
+  look for runs by its own `frame`, and none of this is in its way.
+- The program is found by its code: when the PC comes to the first hunk's bytes (the relocated longs left out), the rest follow from the
+  segment list before each hunk. So it works with any Kickstart, and nothing of the system's is looked at. Its return address says when
+  it has ended.
+- To the window it's `amiga_debug`'s `RemoteDebug` like FS-UAE's, so there's one panel; `Shown.live` says it's ours. Conditions, hit counts
+  and watchpoints are judged on the thread. Marks come from every open document that's part of the program (`parts_of`), and the assembly is
+  the run's own, kept in `Shown.assembly`, so editing the source meanwhile does no harm.
+- Watched memory that the blitter or a drive writes is found by looking again after each instruction, for the first 64 bytes.
+- A crash (vectors 2, 3 and 4, and in the program 5 to 8, 10 and 11) stops it with the registers from before the instruction, unless the
+  handler is the program's own. On the 68040 and 68060 a late write's bus error is laid to the instruction it came at.
+- The DSP3210: `Stops` in `amiga/src/aaa/dsp.rs` holds the card before an instruction and the machine is stopped after the processor's next.
+  Its lines are in `Assembly::dsp`, by the address given to `.org` or INCDSP and the instruction found there, so code moved elsewhere than that
+  address has no lines. Its breakpoints have no conditions yet.
+
+Testing it (26 Dec 2026, on SAE demo disks 2–47 read from flux): `amiga/src/tests/machine.rs`'s ignored `a_kickstart_starts` runs a
+disk with `AMIGA_ROM`, `AMIGA_ADF`, `AMIGA_FRAMES`, `AMIGA_OCS`, `AMIGA_CLICKS` (700r,900l,1500k52: buttons and keys by frame),
+`AMIGA_SHOTS` (from,every,folder: PPM pictures) and `AMIGA_LOG` (frame,file: every chip register written, with the beam's place, and
+the chip memory in file.mem). Faults it found, each with a test: the blitter made the copper miss its WAITs; the copper's wait for
+the blitter (bit 15 of the second word clear) was left out; the buttons' pins were held high; a window opening at line 0 or at
+places 2 and 3 never opened; a copper restarted with its DMA off took its list's address too early. Not faults: SAE 20's boot block
+wants Kickstart 1.2; SAE 45's MagFields sets its interrupt before the blitter's mode, and crashes about one start in four.
+
+The AAA Amiga (27 Dec 2026): `amiga/src/aaa/` (Andrea with the copper and blitter, Linda, Monica, Mary) and the `m68030/` crate. One clock
+there is a bus cycle; the 68EC030 has its own. `amiga_machine.rs` holds either machine as `Whole`. What the document leaves open is marked
+"(Chosen.)" in the source. Old screens come a line lower than on ECS, as the document has it.
+- `aaa_boots` (ignored, in `aaa/tests.rs`) runs a Kickstart, disk or program: `AAA_ROM`, `AAA_ADF`, `AAA_PROGRAM` (no ROM, started 4 bytes in),
+  `AAA_FRAMES`, `AAA_NTSC`, `AAA_OUT`, `AAA_DUMP` (address:longwords, both in hex).
+- `src/starters/amiga_aaa_tests.s` is the menu of the AAA Tests disk. Its 24-bit, HAM10, sprite and copper tests open a 640×480 screen of the
+  system's and put a copper list of their own over it (`Own`, `Top`, `Go`, `Give`); closing the screen puts the system's back. HAM10 is HAM8's
+  bit with ten planes. A plane's pointer is even, so a byte plane moved by single pixels needs a second copy one pixel along; and a wide sprite's
+  width must be in SPRxPOSX before its first fetch of the frame, which the copper list sees to.
+- The same disk's three "Copper:" tests are of what only AAA's does (28 Dec 2026). 80 registers filled by one MOVE on every 31 kHz line is what
+  fits with a 640-byte picture; 42 when each colour is a MOVE of its own. **What a WAIT does to a list:** it ends the level, so COPPRI, COP3LC
+  and COP4LC are the level below's again after it. Ask for COPPRI after every WAIT, and have a called list with a WAIT in it come back by
+  COP2LC/COPJMP2. A wait for one exact place (bit 31 of its second half) works on whichever line, so such a list can be called at any height;
+  the core compares all the pixels a bus cycle passes, not only its last. `Alone` must own the blitter, and set its colours once its own list is on.
+- The demo is `src/starters/amiga_aaa_boing.s`. Its ball is drawn in bands: the solid middle copied, only edges and shadow blended, since
+  the blitter has about 240,000 BUSCLKs a frame at 640x480. The copper starts each blit; the list is built the frame before.
+- `a_program_goes_on_a_floppy` (ignored, in `amiga_machine_tests.rs`) makes an ADF that starts a program.
+
+Kickstart 3.3 (27 Dec 2026): `src/kickstart/*.s`, assembled by `src/kickstart33.rs` when first wanted, at $F00000 beside the person's own
+3.1 (40.63 or 40.68). It never holds a byte of Commodore's: it finds 3.1's modules by name and works through published calls and fields.
+- `aaa memory` adds the upper 2 MB of chip RAM and the fast RAM. `graphics.library` 43 copies itself to fast RAM (so nothing in it may have an
+  absolute address in it but pointers to data), lets 3.1's own begin with a longer table, and puts its calls in front of 3.1's.
+- A chunky bitmap: bm_Pad is $AAA0 and the bytes a pixel (1 or 2), every plane pointer is the pixels', bm_Depth is what was asked for (8 at
+  most: Intuition has no room for more), and the longword 16 bytes before the pixels leads to the pens' table.
+- Modes: $00AA9000 640x480, $00AC9000 800x560, $00AE9000 1024x768 and $00BA1000 320x240 in 256 colours, each but 1024x768 +$10000 in 32,768 (its lines are too short for the bus to bring 2048 bytes;
+  a line that isn't finished never moves the picture's pointer on, so the first is shown all the way down). DevCon 1993 gave a single system no 1024x768 at all.
+- New calls (a6 GfxBase, version 43): -1080 ReadChunkyPixels, -1086 WriteRGBPixels, -1092 ReadRGBPixels, -1098 FillRGB, -1104 LockChunky,
+  -1110 UnlockChunky; their registers are in `kick33_blits.s`.
+- 3.1 never knew AA's Alice here, so SetChipRev says so itself. 28 MHz screens (super-high, DblPAL, Multiscan) have their copper lists made again
+  as longwords (`kick33_fine.s`). A copper list changed for one of the other form must be started with COPJMP, or the old one goes on wrongly.
+- Screens pulled down: `Show` (`kick33_view.s`) makes one copper list for up to 8 viewports of a view, in one of two rooms used in turn, from
+  the back one at the top to the front one. Each begins in a gap (`GapOf`, what CalcIVG answers) with all its registers and its 256 colours by one
+  copper MOVE, the copper before all else on the bus. G_SHOWN says where in the list each one's picture address and colours are. Intuition hides a
+  screen behind by asking CoerceMode, so that's answered for ours if lines are sent as often; all of them are then shown on the front one's monitor. Intuition writes $8020 to DMACON after
+  each move, which ends the sprites' longwords, so the list asks for them again before the first is fetched.
+- 32,768 colours in ScreenMode: DimensionInfo's MaxDepth is 15 for the modes of two bytes a pixel, but only when the ROM or the ScreenMode
+  program asks (`Deeper`): Personal Paint refuses a mode deeper than 8 and falls back to a PAL screen. Intuition then opens a screen 15 deep and asks
+  GetColorMap for 32,768 colours; it's given 256, and told 8 for its depth in its own frame (its gadgets' pictures have no room past eight planes),
+  and AttachPalExtra's count of pens is kept to 255. The pens are still 256; the rest are for programs that write pixels themselves.
+- Each of our monitors has a MonitorSpec of its own (`SpecOf`), in gb_MonitorList: Personal Paint reads its name. The extension may run from a copy
+  in memory while the addresses in its tables are still the ROM's: never subtract a `(pc)` address from one of those.
+- F9 on an `.hdf`: `run_amiga_hard_disk` (`amiga_machine_host.rs`) runs before `runnable()`; `Own` holds that run's model and disk, so the settings
+  aren't touched. `disk_take.rs` knows hard disks, copies them on a thread (`.part` until whole) and keeps `hard-disks.txt`, those F9 may write
+  to. `Claim` (`disk_take.rs`) keeps two machines in one window from having the same image. A PC's goes by
+  `run_pc_hard_disk` (`pc_host.rs`), told by its partition table (`is_pc_disk`); `HardDisk::keep` writes back only the pieces changed.
+- Limits: a chunky screen and a television's can't be in one display; old high resolution screens and 8-bit chunky ones scroll across in steps of two
+  pixels; Flood isn't done on 32,768-colour screens, and 3.1's own goes astray on planes wider than 1024; 140 ns pixels can't be beside 35 ns ones; a television's double-scanned modes ($21008 and its like) aren't there.
+- 3.1 finds a genlock by whether the beam goes on with ERSY set, so it stands still unless `set_genlock` says there's one.
+- Speed: the 68030's cache holds 256 bytes, so the drawing loops are kept short and written for each kind. OS Bench (`starters/amiga_bench.s`)
+  measures it, and `AAA_PROFILE=1` with two frames in `AAA_FRAMES` gives the clocks each instruction took between them.
+
+Accelerators (`amiga/src/accelerator.rs`): `Pace` ties the processor's clock to the board's (colour clocks on AA, BUSCLKs on AAA, 7 MHz clocks on
+the older ones) from a moment both are known at, so the rate can change as it runs. AA and AAA machines take `accelerator` in their `Setup`;
+an older one has a `Card` (`machine/card.rs`), a 68030, 68040 or 68060 on the 68000's 16-bit bus with autoconfiguring memory at $200000. Memory costs are chosen
+(60 ns RAM), not a real board's. **Unlimited** is a rate that `tune` moves after each frame so that making one takes four fifths of its time; it's told
+the time, so the library stays free of clocks. While the processor's stopped its clock jumps to the board's next, or an idle one would
+cost the most. With none fitted every number is as before. `AMIGA_ACCELERATOR=50`, `unlimited`, `68040-40`, `68060-50` or `68lc060-75` gives one to the tests run by hand.
+
+The 68882 (`m68030/src/fpu.rs`, its arithmetic in `float.rs`; `State::fpu`, none by default, when its instructions are line F ones): work is done with 128
+bits and rounded once, so answers are right to the last bit, functions too. `src/tests/fpu_answers.rs` is from a separate program with 700 bits. The real chip's
+functions are a few bits out, and Motorola never said which, so ours aren't the same there. Its exceptions wait for its next instruction. FSAVE keeps
+which one is waiting in a place of our own. The states of a busy chip are never made, and one from elsewhere is a format error.
+The 68030's MMU (`m68030/src/mmu.rs`, `Model::M68030`; the plain AAA machine stays a 68EC030): both caches are looked up by logical address, so only what
+goes to the bus is translated, and a processor without it is as fast as before. `State::translating` says whether there's anything to translate; call
+`Cpu::mmu_changed` after changing the registers from outside. The test that matters runs 60,000 random instructions with every page missing, brings each
+in from the bus error's handler, and compares with a run that had none. `AMIGA_MMU=1` puts every access of the machines run by hand through it.
+
+The 68040 (28 Dec 2026): `Model::M68040` in the same crate, `forty.rs` (caches, MMU, faults, its own instructions) and `forty_fpu.rs`. An FPU in `State::fpu` makes it
+a 68040 and none a 68LC040.
+- The instructions are the 68030's code, compiled a second time for a bus with `FORTY` set (`OfForty`), so neither asks which it is as it runs and the 68030 is no slower.
+  `OfForty` hands every method of `Bus` on: a new one with a default body must be added there too, or the 68040 quietly gets the default.
+- The data cache holds writes back (copyback), so memory isn't always up to date. Whoever looks at memory from outside calls `push_everything` first. A device that moves
+  memory by itself says so with `Bus::moves_memory`, and the cache is written out and emptied before it does, as the chip's bus snooping would see to. The AAA's hard disk does.
+- 68040.library maps only what a real Amiga could have there: chip RAM, memory in the system's list, $BC0000-$BFFFFF, $D80000-$DFFFFF and the ROMs. Anything of ours at another
+  address stops answering once it's loaded, without an exception.
+- What its FPU hasn't got is for Motorola's package, inside 68040.library: line F with a format $2 frame, and vector 55 for denormals and packed decimals, with FSAVE's frames holding
+  the operands. FRESTORE of one the package has put right finishes the instruction. Overflow and underflow are always exceptions. One kindness: an FMOVE to an integer that doesn't
+  fit stores the 68882's answer rather than an exception every time.
+- `tests/package.rs` compares it, with the package, against our 68882 on random instructions: `FPSP=file cargo test --release -p limoniter-m68030 package -- --ignored`. The package
+  isn't here (it's Motorola's; NetBSD has its source, which our own assembler takes). What it does its own way is listed in the test. FSQRT of a denormal comes out as an FMOVE, which
+  is Motorola's slip and not ours. Its table of constants also says what the 68882's ROM has: log10 2 and e a last bit low, log10 e exact.
+- The MC68040 User's Manual couldn't be had, only the Programmer's Reference Manual, so the clocks are the well-known ones and approximate: a taken branch 2, most instructions 1,
+  FADD and FMUL 3 to 5, FDIV 38, FSQRT 103. Access errors with several writes waiting are simpler than the chip's.
+- Checked with Kickstart 2.04 and 3.1 on the older machines and the A1200, and 3.3 on the AAA: `CPU` says 68040 68882 with copyback, and sines and packed numbers are right.
+
+The 68060 (28 Dec 2026): `Model::M68060`, with `sixty.rs` (faults, registers, clocks, pairing, branch cache) and `sixty_fpu.rs`; the rest is the 68040's code, compiled again with
+`Bus::SIXTY` set. Without `State::fpu` it's a 68LC060. Written from the MC68060 User's Manual, and the clocks follow it, less closely where three things wait for each other.
+- One stack for the supervisor, a format $4 frame for access errors with why in its last long word, and every fault begins the instruction again, writes too.
+- What the chip leaves out goes to vector 61 (64-bit MULU, MULS, DIVU and DIVS, MOVEP, CMP2, CHK2, CAS2, CAS that isn't aligned), 60 (some of the FPU's addresses), 55 or 11.
+- **What the card does** (`Sixty::card`, set by `Accelerator::processor`): Kickstart doesn't know this chip. Its tasks begin with an empty FPU frame of four bytes, and the 68060's are
+  twelve, so the FPU's off after a reset, and a 68060.library turns it on. Until a library has taken vector 61 from Kickstart, vector 61's instructions are done for it (2.04's clock
+  has a 64-bit division, and AAADoom multiplies with one), and with the FPU off FSAVE -(An) and FRESTORE (An)+ are an empty frame of four bytes (2.04 takes a 68040 always to have an FPU).
+- **The card's ROM** (`src/kickstart/card060.s`, assembled by `kickstart33::card_060`, about 62 KB) is our 68060.library: at $F00000, where Kickstart 2.04 and later look for modules, or at
+  $E00000 when our 3.3 extension has that place, which begins it (`CardTag` in `kick33.s`). Kickstart 1.3 doesn't look, and goes on as above. It takes the vectors for Motorola's
+  package (`vendor/060sp`, as Motorola released it; its licence lets it be passed on with its notice whole, so don't edit those files), replaces exec's Switch, `ex_LaunchPoint` and
+  CacheControl, and turns on the FPU, both pipelines, the store buffer and the branch cache. Memory that isn't the chips' is copyback: by DTT1 if it's all above 16 MB, or else by MMU
+  tables (8 KB pages) that keep the chips' own places out of the cache.
+- 64-bit MULS.L and MULU.L of a program go a short way of our own (`Whole` in `card060.s`), not through the package: AAADoom does more than a thousand a frame. All the ways
+  of addressing it takes were compared with the package's on 480,000 pairs, flags too. DOOM's `-timedemo demo1 -tics 400`, 27 Dec's build: 68040 at 40 MHz 20.4 frames a second, 68060 at 50 21.8, at
+  66 26.6, 68LC060 at 75 30.1, 68030 at 50 9.1, and the AAA Amiga's own 68030 at 25 4.6 (Low detail 6.4).
+- Kickstart 3.3 moves the system's stack to fast memory (`MoveStack` in `kick33.s`). 3.1 makes it before the AAA machine's fast memory's known, so every trap and interrupt was on
+  chip memory's time: a 64-bit multiply took 835 clocks, and takes 192.
+- It also makes an empty library called 68040.library, so that SetPatch finds that and not Commodore's on the disk, which would stop the chip.
+- RESET (a reboot) doesn't reset the processor, so the card does it (`card_restarts`): FPU and MMU off, and the data cache pushed.
+- Commodore's 68040.library by itself stops a 68060, as on a real one. Checked with MMULib's 68060.library, 680x0.library and mmu.library (Aminet, util/libs) and SetPatch 40.16 changed to open
+  680x0.library, as its guide says; and with no library at all on 1.3, 2.04, 3.1 and 3.3. None of those files is here.
+- Checked with Motorola's own tests of its package, and against our 68882 with it: `SP060=folder cargo test --release -p limoniter-m68030 68060 -- --ignored` (the folder has the
+  `.sa` files; NetBSD has them). `SEED=1` and so on gives other numbers, so that several can run at once. What the package does its own way is listed in the test.
+
+The AAA Amiga 5000 (28 Dec 2026): `Model::A5000`, the AAA board with a stock 68040/33 and 8 MB of fast RAM at $07800000 (`Setup::fast`; it always ends at $08000000, so 4 MB is
+
+A machine's full screen (28 Dec 2026): `full_screen.rs` and `full_screen_host.rs`. Every machine's panel draws its picture through `Screen::show`; in the full screen window the same panel is drawn, its picture in an area over everything else, so its clicks, keys and held mouse are the panel's own code. The window is an egui viewport on the monitor asked for (`with_monitor`, winit's order). Only the main window can list the monitors, so a request waits for the next frame's `full_screen_look`. The remembered one is in `full-screen.json` beside the settings, found again by name, size and place. Before a machine changes windows it lets go of the mouse and keys (`leave_window`). The teaching machines have no picture and no full screen.
+
+On a 68040 or 68060, a program that takes the Amiga over must set the caches their own way: the 68030's `$0909` in CACR switches them off, and what's been copied is lost if it hasn't been pushed. Nor has the 68060 a 64-bit multiply once the system's stand-in has gone. The boing demo does both right since 28 Dec 2026.
+
+The DSP3210 (28 Dec 2026): `dsp3210/`, its own crate, from AT&T's *Information Manual* (1991) alone; no other emulator, and none of AT&T's tools, was looked at. `lib.rs` is the processor, `float.rs` its numbers, `asm.rs` an assembler in AT&T's syntax (`examples/dspasm.rs` is it as a command), and `tests.rs` has the manual's printed encodings. `disasm.rs` writes instructions back, and gives only what assembles to the same word (it tries). `rules.rs` is the manual's section 4.4: the three orders of instructions that aren't allowed are errors, along jumps and round loops too, and late answers are warnings, down the page only, which `.late` puts off. The emulator does what a careless program expects with all three of those orders, so only the assembler finds them. The pipeline is kept, as programs need it: an accumulator reaches the multiplier three instructions late, a store memory four late, a branch waits for one, and conditions on the float unit are of four instructions ago. What the manual leaves open is chosen where it's marked: how the smaller of two numbers added is shifted (cut off), and too large a result (the largest). The serial port isn't there, nor the boot ROM: `boot` does what the manual says that does.
+
+`amiga/src/aaa/dsp.rs` puts it on the A5000's board (`Setup::dsp`): $DD0080 to control and $DD005C to look, as Commodore's AA3000, and $09000004 and $09000000 as on a card. Fast RAM costs it 5 clocks a longword (100 ns) and video RAM and ROM 14; the 68040 waits while it has fast RAM, but it takes no cycles from the chips. It can't see the custom registers or the CIAs, and doesn't look into the 68040's caches, so programs empty those (`CacheClearU`) either side of sharing anything outside video RAM.
+
+What keeps up with a real one (28 Dec 2026). A song on the A5000's Workbench took 18.7 ms of emulating for each 16.9 ms frame and now takes about 10.5 (idle 8, now 5): `run_dsp` is no longer called for every clock the processor passes, but at each of its memory accesses and otherwise every `E` of the board's clocks (`dsp_due`); a stopped accelerator dozes (`doze`) till an interrupt or 400 clocks, not 4 at a time; the DSP keeps what an accumulator had been (`was`) instead of copies of all four, and goes straight to its own memory for whole words (`own`); Monica has a short way for pictures with no sprites, HAM, second playfield or genlock; Linda tests bits; `beam_on` and both kinds of sound channel return at once when nothing's due; and the `limoniter-amiga` and `limoniter-dsp3210` crates are compiled with one codegen unit. Check a change to any of these with pictures and sound from a build before it: they were the same to the byte, and 32 s of the song were the decoder's samples with no gap.
+
+AAA in Limonite Paint (29 Dec 2026): `Kind::Ham10` has 256 base colours and values of ten bits, `control << 8 | data`, with HAM8's meanings for the control. All HAM values are `u16` in memory for it. Its ILBM is ours: ten planes in HAM8's order (the data's, then the two of the control; the chips want those two first) and the plain HAM flag in CAMG. There's no "Edit HAM values" for it, because an indexed layer has eight bits. In an OpenRaster file its values are a grey PNG twice as wide, upper byte first. A 16-bit picture is `TrueColour` with a `depth` of 5: the layers keep what was painted and `levels_show` in `flatten.rs` makes the five bits of each, filled out to 255, where the chips leave the lower three at 0. PackLut is only a cell rule (4x4, two colours). Its presets are the sizes that the chips' bus can bring.
+
+AAA's raw exports (30 Dec 2026): `paint/aaa_pack.rs` makes the words, planes and blocks, and `raw::likely` picks what each preset is most likely wanted as. HAM's two control bits are planes 1 and 2 for the chips, where an ILBM has them last. `the_chips_show_what_paint_exports` and `the_chips_show_the_sprites_paint_exports` (`aaa_manual/tests.rs`) assemble each export's source and compare every pixel on the emulated chips with Paint's; the first found that Monica's HAM8 cleared a gun's lowest two bits, where AA (and now she) keeps them.
+
+AAA songs (30 Dec 2026): `Target::Aaa` is an .xm of eight tracks with a block after its last sample (`LimAAA8`, `tracker/aaa.rs`) for the channels, sides, volumes, divider and each sample's exact rate (`Slot::exact`, which counts only while the relative note and finetune are what's nearest to it). E8x is `Fx::Mark` in one. `tracker/aaa_ticks.rs` runs the ordinary player and writes down every tick; `aaa::pack` keeps what's different from the tick before, as 68020 code (`Writer::Processor`) or copper MOVEs (`Writer::Copper`), each list once. A sample's next block or loop is written a tick after it began, when the chip has taken up the last (`follow`), so what's before a loop is made at least two ticks long (`place`). `data/aaa-replay/replay.i` jumps to the lists; its a1 is $DFF000 and a2 is `LT_Less`, with the volumes put by from 4 on for fades: the lists depend on that. Data-as-code took 110 clocks a tick on average where a copying loop took 216. The tests play songs on the emulated chips and compare them with the tracker's player; `real_modules_on_the_chips` (ignored) does it for the modules in testmedia and prints the lines each takes. A label in front of IFNE and the like used to be dropped by our assembler; it's kept now.
+
+The AAA Tests' Mandelbrot (28 Dec 2026): `Set` in `src/starters/amiga_aaa_tests.s`, with a GadTools window for the screen (chunky ones only), iterations and what draws it, and a box in the screen's shape to drag. The place is kept to 60 bits after the point (`MiddleX`, `MiddleY`, `Height`). There are four ways to work it out, chosen by the processor's flags: 28 bits with 64-bit products for the 68030, the FPU, products by halves for a 68060 without one, and `dsp-mandelbrot/`, whose program is in the starter as `DspProgram`. After changing a `.dsp` there, run its `build.py` (`--check` says whether the two agree). Its loop is eight instructions a round, ordered so that each multiplication finds the old x and y in an accumulator (three instructions late) or in memory (four). `aN = aM - aN` goes through the multiplier, so it doesn't clear an accumulator that has just changed. The whole set at 320x240 and 64 iterations: 68030/25 14.7 s, 68040/33 3.2, 68060/50 1.3, DSP 1.24. It can also be drawn by its edges as Fractint's boundary tracing did (`ByEdges`; **T** on the picture): 7.2 s on the 68030/25 and 1.5 on the 68040/33 for the same picture, about as long as by rows on the DSP, which is asked for a pixel at a time. A grid of pixels worked out first finds islands inside an edge; smaller ones are painted over, under 1 pixel in 100. Don't call `DisplayBeep` before painting with pen 0 on a 32K screen: it's lit then, and that colour stays.
+
+In the editor (29 Dec 2026): `src/asm/dsp3210.rs` gives the shared assembler a whole `Assembly` by `Isa::whole`, as nothing in its line-by-line reading suits this language. `INCDSP` in `src/asm/mod.rs` calls the same crate, puts the DSP's files after the program's own so its mistakes are in them, and defines its labels as `Label_name`. F9 on a `.dsp` finds the source beside it by `takes_in`. The messages are the crate's, in English. When the rules were first checked, some fifty places in DSPlayer and the Mandelbrot used a register in the instruction after its load: they've been put right, the decoded sound is as near ffmpeg's as before, and the decoder is 3,020 of 3,552 bytes.
+
+`src/speaker.rs`: `Flow` keeps 70 ms waiting (more if the system asks for big blocks), begins only once that's there and again after running dry, and plays up to 0.4% faster or slower to stay at it. A machine with a thread of its own pushes through a `Feed` (`Speaker::feed`), so its sound doesn't wait for the panel to be drawn; one run by the panel uses `Speaker::queue` as before.
+
+Sprites never start in the vertical blank: `on` is cleared on every line up to the one their first control words are fetched on (Agnus, Alice and Andrea alike). RSI's CeBIT '90 has a list that ends in $07C0, which says line 7, and its moon was in pieces every other frame when that counted.
+
+DSPlayer (`dsp-mp3/`, `make`; the 68000's GCC and dspasm): `layer3.c` reads headers, side information and scale factors on the 68040 and makes a job a frame; `decode.dsp` does the rest, Huffman codes to samples, in 3 KB of the DSP's own memory with the filter bank's history beside it; `player.c` is the window and the ring of sixteen frames that Mary's fifth and sixth channels go round by themselves (the system only knows of the first four), or that the 3000+'s codec plays. `all.sh DIR` puts every MP3 in a folder through the DSP and through ffmpeg: at 8 to 48 kHz, mono and stereo, they agree to within the rounding to 16 bits. Shared (intensity) stereo is written but there was no file to try it with. The Huffman codes, window and band edges in `standard.json` are the standard's own numbers. It takes 72 to 80% of the DSP's time for stereo at 44.1 and 48 kHz, and at worst 110% in a single frame, which the ring makes up for; half the matrices could still be folded once more.
+at $07C00000). Kickstart 3.3's `MemInit` looks for 16 MB at $07000000 and then 8 at $07800000, by writing there and seeing that it isn't $07C00000 again. An accelerator chosen in the panel replaces the 68040.
+AA and AAA machines also take ROMs of 1 MB: the first half is at $E00000, and the machine starts from the second at $F80000.
+
+`kick33-spec/` (CC0) says what Kickstart 3.3 adds to 3.1, for whoever writes another ROM with the same calls: `SPEC.md` (its version is on the second line), and K33Test, a disk that asks a machine 939
+questions, with the answers expected. **No change to 3.3's calls until the specification and the test have it first**, and the number goes up. LimStart's written from that and never from this ROM's source.
+
+Saved Macintoshes are kind `mac`. `mac_host.rs` runs them: `setup(saved)` gives the `Chosen` one starts with (its description's `model`,
+`memory`, `rom`, `floppy`, `second-floppy` over the shared ROMs) and `change` writes a change back to where it belongs, so nothing a saved
+one does touches `mac.txt`. Its battery's memory is in its folder, its `Lock` is held by `Running`, and its tab is a `mac_tab` with `mac_saved`.
+`mac_drive.rs` makes a hard disk ready: the driver descriptor block, a partition map, our own driver (`mac_drive.s`, assembled as it's
+used; its partition's place is patched in) and an HFS volume (`mac_format`). `disk_take::before` puts the same before a bare volume as it's
+copied in. The driver tells the System of its disk from its first `accRun`. `real_macs_use_the_driver` (ignored) tries it on real ROMs.
+`mac_machine/scc.rs` says it's hunting (status bit 4) whenever a channel is set up for SDLC, as nothing ever sends it a flag. LocalTalk
+takes that for a free line; with the bit clear it defers for ever and System 7.5 hangs at the first notch of its bar.
+
+Workbench in ROM (`kickstart/kick33_disk.s`, `kickstart33::rom_with_disk`): the person's floppy, deflated in pieces of 32 KB, from 32 KB into
+the extension ROM. `rom.device` unpacks the pieces that are wanted (it keeps up to twelve) and shows them as a write-protected hard disk,
+`ROM:`, with a boot node of priority -20, so 3.1's own rules start it only when no floppy can be. A whole Workbench 3.1 disk comes to about
+446 KB of the 491 KB there are. It's never shipped. `kickstart33::workbench` looks for a disk named Workbench3.1 in the usual Kickstart places
+and keeps a copy beside the Kickstarts (`workbench31.adf`), as does choosing one in the panel.
+
+Its name and version: `kickstart33::over` changes the copy of 3.1 in memory (the copyright line, the insert-disk screen's words, the header's
+version and the checksum), and MemInit sets exec's lib_Version to 43. SetPatch then takes 3.1's memory pools for fixed ones, since it mends
+them only in exec 40, so `kick33_pools.s` has pools of our own.
+
+The hard disk (`amiga/src/aaa/harddisk.rs`): a port at $D80000 (spare in every Amiga, and among what a 68040.library maps, as $EA0000 was not) that moves blocks to and from memory, a machine of ours and not a copy of any
+
+The CD-ROM drive (`amiga/src/aaa/cdrom.rs`): a port at $D80100 beside the hard disk's and used the same way; the registers are in `kick33-spec/SPEC.md`, which LimStart follows too, so change it there first. Tracks and sound begin at $D80124; the drive plays by the machine's clock, and is mixed in at half scale. `src/kickstart/kick33_cd.s` is `cd.device` and the ISO 9660 file system behind `CD0:`, in the extension ROM. What's worth knowing: `CdStarts` in `kick33_cd.s` looks at the disc as the ROM starts, and gives its boot node priority 2 (after DF0:'s 5, before the hard disk's 0) if there's a boot block or `S/Startup-Sequence`; if not, the node is never started from. DOS sends a name such as `C:List` whole, with the lock `C:` stands for: the file system goes from that lock, and from the root only if the colon's first.
+- The volume list is changed with `AttemptLockDosList` only, and packets are answered between tries: waiting for it stops the machine for good if whoever holds it is waiting for `CD0:`.
+- It reads at double speed (asked for by the user, 29 Dec 2026): 150 blocks a second by the bus's clock, into 64 KB of its own, going on ahead after a read. Then it interrupts, and the driver has it all moved at once. It isn't put in memory as it comes because a program could be writing beside the buffer meanwhile: the 68040's and 68060's caches would write that line back over what had come. `CdRom::fast` (the panel's **CD: as fast as possible**) leaves the waiting out and changes nothing else. Seeking takes no time, so files spread over a disc load sooner than they would for real.
+- `cd.device` keeps reads in a list, does 32 blocks at a time from its interrupt, and answers them then, so `SendIO` comes back at once and `AbortIO` works. Everything else is still done at once by who asks.
+- A volume outlives its disc while a lock or a file on it is held, and is the same one when the disc's back (its root, size, date and path table say so).
+- xorriso's Joliet directories (and so many people's discs) have a `..` that points at themselves. The parent is checked, and found by the path table when it's wrong.
+- `src/cd_drive.rs` opens images and this computer's drives. A disc in a ZIP is unpacked into memory as it's put in, before the panel goes on, so that it's there as the ROM looks for one to start from. A ZIP with several has its first CUE sheet used. A real disc's length is from its first descriptor, as a device has none; a watch looks at that descriptor every second and a half and passes discs in and out. Windows lets anyone read `\\.\E:` raw, in whole blocks (seen, not as an administrator, with an image Windows had mounted; no real drive has been tried yet, nor macOS or Linux).
+- Tested with a program that walks a disc and sums every file (`/root/lwt/cdtest`), on plain, Joliet, Rock Ridge and BIN images made by xorriso, with discs swapped and taken out under it, on both machines.
+
+Music CDs: `amiga/src/aaa/cue.rs` reads CUE sheets, `cdrom.rs` plays, `kick33_cd.s` has Commodore's sound calls (numbers and structures from the NDK's `devices/cd.h`) and one of ours, 64, that reads sound. `src/kickstart/kick33_play.s` is the player. What's worth knowing:
+- At power-on a disc whose first track is sound gets a boot node of priority -10, after the hard disk and before the ROM's own Workbench (-20). Its boot code runs the player in the starting task and then goes back, so that the next node's tried. In a running system `CD0:`'s process starts a task that waits for a task named Workbench. `cd_Shown` keeps it from opening again for a disc it's been closed on.
+- Each frame the picture is moved outwards and round by 13 bands and then 10 columns (two shears and a zoom), averaged with a neighbour in the first pass and darkened by one step in 31 in the second. Wide pieces go much faster than narrow ones, since bursts are by 16-byte lines. BLTPRI is on while it draws: a processor waiting on DMACONR otherwise takes every other turn of the bus, and it's a third slower. About 21 frames a second on both machines.
+- With another screen in front it draws nothing and goes on playing.
+- The ROM's own code may now be 48 KB, and a packed Workbench disk begins at $F0C000.
+- The same sound comes in by Mary's disk input (`amiga/src/aaa/mary/digital.rs`), in the CD mode of the document's section 9.1.7.3, once +$44 of the drive's port puts it there. To have it: DSKPLLF $16B84618 and DSKPLLP $182804A4 (the document's, without the test reset), ADKCONX $80000DFB, DMACONX $80000210, DSKSYNCX $9C, DSKPTX and DSKBKPT the first two buffers, DSKGAP how many sectors << 12, and DSKLENN $80000300 twice for a block of 192 pairs. Anything set otherwise and nothing comes, as the chip would hear nothing it knew.
+  - The document's example has 384 for the length, which is a block's longwords; the register counts words, and the controller waits for the next mark after each sector, so 384 would lose half the sound.
+  - It names DSKHDRPTX as the next buffer's pointer in the example, and DSKBKPT in the registers and in Andrea's table of cycles. DSKBKPT is what we have.
+  - Chosen: the interrupt after a sector comes once the next one's first longword is stored, so that DSKBKPT can be written at once. At the sector's end, as the example has it, there'd be 11 microseconds before the old value was used.
+  - Validity, subcode and sending aren't done (the subcode is all 0). The old disk registers and the ROM go on as they did, but no floppy is read while +$44 is set.
+- Only Windows can read sound from a real drive (`mod music` in `src/cd_drive.rs`), and that's untried: there was no drive to try it on.
+
+An AAA machine's floppy drives are all high-density ones (`Drives::with`, and `AmigaRun::start`), whatever's kept for the other models.
+
+Floppies are written (`amiga/src/machine/floppy.rs` is what's on a disk, `drive.rs` the drives). An image is encoded a track at a time as MFM, an Amiga's or a PC's layout by its size, and a track that's been written on is decoded back into it; a track of any other layout can't be kept, is counted (`strange`), and the person's told. Only a disk Limoniter made is writable, which is the user's rule: `src/own_disks.rs` keeps the list in the data folder (`own-disks.txt`), each path with when its file was made, so another file under the same name isn't trusted. Add to it wherever a floppy image is made. The machine's thread writes a changed disk to its file, in place, once nothing's been written for up to a second, and at once when it's taken out, put back, or the machine stops. With drives as fast as they can be, a whole write is done at once (`rush_disk`).
+
+A high-density disk turns at half speed until Mary's FASTB is set with FASTA clear, and then at full speed. Those are bits 7 and 8 of ADKCONX's *longword*, not of its high half. The document's table of rates (WRITEPER) and its table of sectors disagree on which of the two is for which disk; the first is followed. 0.5 microseconds a bit (both set, for 4 MB disks) finds nothing. No ROM uses the full speed yet: 3.1's trackdisk.device sets FAST itself.
+real controller. Longwords: 0 "AAAD", 4 blocks, 8 the first longword; write $C block, $10 how many (128 at most), $14 address, $18 1 to read or
+2 to write; $18 reads 0 for done, 1 for failed. `rom.device` unit 1 is `DH0:`, boot priority 0; unit 0 is the ROM disk.
+
+The clock (`amiga/src/rtc.rs`) is an MSM6242B at $DC0000 on every model, going by the function it's given (local time). On Kickstart 1.x it gives the
+years from 1900 (126 for 2026), which no real chip does: 1.3's SetClock knows no year before 78. SetClock also waits a second and a half to see
+the seconds move, so a headless run that's faster than life needs a wall clock that is too.
+
+Floppy drives (`src/floppy_drives.rs`): the DISKS box and what's in each drive, shared by the Amiga's panel and the PC's, which do what it asks.
+An Amiga drive's identity is read from the ready line, a bit at each selection after its motor's turned off: 0 for an ordinary one, $AAAAAAAA with a
+high-density disk in, which turns at half the speed and has 22 sectors a track. The Amiga and the PC's BIOS count drives only as they start.
+For a picture: `run-amiga:FRAMES` then `disks:1 2`, which adds DF1 and DF2 and opens the box.
+
+The genlock: the chips mark the pixels a video shows through (`ZD`), `Shown` has them with no alpha, and the panel paints a
+`video_play::Player` behind. Real ones lose the picture of a program that never sets ERSY; ours doesn't mind. For a picture:
+`run-amiga:FRAMES|VIDEO`.
+
+The Amiga 3000+ (28 Dec 2026) is the A1200's machine with `Setup::big`, from Haynie's *A3000+ System Specification* (facts only) and Western Digital's WD33C93A data sheet: `aa/big.rs` (Gary+ and Ramsey), `aa/scsi.rs` (the WD33C93A, the DMA controller and the drives, which never disconnect) and `aa/codec.rs`. Things worth knowing:
+
+- It needs an A3000 Kickstart (`kick40068.A3000`; 3.1.4's `kick46143.A3000` starts too, but wants its own Workbench disk, as it keeps icon.library there). Kickstart has nothing for the DSP and nor has ours: programs use its two registers, so nothing had to be added to the ROM.
+- Without a WD33C93 that answers, `scsi.device` waits for ever and there's no picture at all.
+- The hard disk is SCSI's sixth, and the whole drive, with its partition table. The AAA machine's port has the partition alone: give `amirun` a file without its first cylinder there, or the system stops with 8000 0008.
+- The DSP's serial port (`dsp3210/src/port.rs`) moves whole words, when what's wired to it says. BIO bits 3 and 4 choose the device and bit 5 says data or control. The codec begins each frame with SY high, takes its rate in its control mode, and is mixed half and half with Paula. The DSP must be run while the codec plays though it's idle (`Card::running`).
+- DSPlayer looks at Lisa's number to know there's no Mary. The decoder then writes straight into the codec's frames (the second longword of each is the volume), and the ring is two halves of seven MP3 frames, as OCNT has 16 bits; `sounds` in `decode.dsp` tells the port which half is next between the parts of a job. 24,000 and 12,000 Hz aren't among the codec's rates.
+- AmigaDOS reads a block at a time, at 2.8 ms each, unless a read begins on a whole block: a file with an ID3 tag of 45 bytes made gaps every four seconds. DSPlayer now reads whole blocks.
+- Keeping up (measured 28 Dec 2026, a 20 ms frame): a song in DSPlayer took 19.4 ms of emulating and now takes 12.3; idle went from 11.5 to about 5, and an A1200 from 10.6 to 6.9. Lisa has a short way (`plain_pixels`) for clocks with no sprite, HAM, second playfield, genlock or edge in them, and a test that it leaves everything as the long way does; Alice's turn is worked out once a clock; and the codec is looked at when its next word's due.
+
+The A1200 (27 Dec 2026): `amiga/src/aa/` (Lisa, Gayle, the board and the machine); Alice is `agnus.rs` with `Set::Aa`, and the 68EC020 is the `m68030` crate with `Model::Ec020`. Things found the hard way:
+
+- After a command of 256 sectors Kickstart's `scsi.device` goes on from the place the drive has left in its registers, so they must count on with each sector (`Drive::next`). When they didn't, every file read of over 128 KB was wrong, and nothing small showed it.
+- A sector's bytes come off the port in order, but the words of IDENTIFY don't: they're the other way about.
+- An image of one partition is given a first cylinder with an RDB (`Partition` in `amiga_machine.rs`). That cylinder isn't in the file and can't be written.
+- `aa_boots` in `amiga/src/aa/tests.rs` starts one with no window (its `AA_...` settings are above it). Workbench 3.1 on PAL, DblPAL and 31 kHz screens, HAM8, Personal Paint and ImageFX have been seen on it.
+
+Saved machines that run on the built-in Amiga are those of `machine_settings::is_built_in`: their settings are a `Chosen`, and their hard disk is the machine's own.
+
+Kickstart 3.3's hard disk (`kick33_disk.s`) tells AmigaDOS of cylinders of as many blocks as leave 65,535 or fewer: its file system counts them in 16 bits, and with one block to a cylinder a disk over 32 MB was "Not a DOS disk". They must divide the disk exactly, as its root is at the middle of it.
+
+# The built-in Macintosh LC, LC II, LC III, Classic II and Color Classic (0.27)
+
+`src/mac_machine/lc.rs` (the 68020's bus), `v8.rs` (the V8 chip: memory map, video, sound, a stand-in for the second VIA), `egret.rs` (the small processor with the ADB, clock and parameter RAM), `swim.rs` and `mfm.rs` (the SWIM's other half and a PC's kind of track). `Processor` in `mac_machine.rs` is one or other of the two 68000 families. Things found the hard way:
+
+- The ROM looks for an FPU by reading in function code 7, which has to be a bus error. Answered, System 7.5 stops with error 10.
+- The stand-in VIA's registers are used by two addresses each: $F26013 and, as a real VIA would have it, $F27C13. Without the second there's no mouse.
+- The Mac acknowledges the last byte of Egret's reply as well as the others. Taken for the start of a new packet, that turned up as a wrong 32-bit addressing flag in the parameter RAM.
+- The drive's line 8 for a PC's kind of disk is the index, low for a moment as each turn begins. The driver begins to write a track at it, and gives -83 without it; high and low the wrong way round is -75, as it's the same line it looks at for the drive being ready.
+- A SuperDrive must have finished a step a millisecond after it's told; the driver doesn't wait the older ones' time, and says -75.
+- A bare volume isn't enough to start from on SCSI: `mac_drive.rs` puts our driver and map before one.
+- Bit 5 of the V8's memory register says there are 2 MB on the board. Without it (4 MB soldered in, as on the LC II) the board's last 2 MB turn up at 8 MB when the memory is full.
+- The models tell their ROM which they are on VIA port A: $D5 for the LC and LC II, $93 for the Classic II, $83 for the Color Classic.
+- The Classic II's picture is in main memory at $9F9A80 (as the V8 sees it), 1 for black, and has no palette.
+- With the 68030, low memory is where the MMU says. The panel's peeks go through it (`Mac::peek_word`, `Cpu::look_up`), which mustn't mark pages as used.
+- The Color Classic has Cuda in Egret's place: both lines active low, the acknowledge line changing over for each byte rather than pulsing. After the Mac's own packet the one interrupt that follows *is* the byte that begins the answer. With a separate one before it every read came back empty, and the ROM jumped to 0 much later.
+- Its sound can't be switched off: the ROM waits for the buffer without setting a mode.
+- It really has a SWIM 2. Ours gives it the SWIM of the others, which its ROM and System 7.5.3 take; the brightness registers at $50F18000 are left out.
+- The LC III's Sonora is in `v8.rs` too (`sonora`). The ROM knows the Mac by the long at $5FFFFFFC, $A55A0001, which it writes to first to see that it doesn't change: a bus error there and it takes the board for an LC's and crashes.
+- Sonora's memory register: the low three bits are the size of the module, 1 for 1 MB up to 6 for 32 MB, and 7 while the ROM is looking, when the board's memory and each side of the module have 16 MB each with what's there repeated in it.
+- Its video at $50F28000: +0 bit 7 is off, the low bits are the kind of screen ($6, $2, and $A for 560 x 384); +1 is the depth; +2 has the plug's three lines in bits 4 to 6, less the ones held low by bits 0 to 2, which are high after a reset. Lines have no gap between them. $E for 640 x 400 is a guess from $A: System 7.5.3 hasn't offered that mode here.
+- Its sound chip says $BC at $800, and has the second channel's flags in bits 2 and 3 of $804. The ROM waits for those.
+- The IWM half lets go of a byte 14 of its own clocks after it's read, which with a SWIM is 7 of the board's. With 14, the LC III's faster loop reads a byte twice and says -72 and -73. The real Sonora has only the other half (SWIM 2); ours has both, and the driver uses them as it does an LC's.
+
+Seen on the LC (System 7.5.3): 2, 4, 6 and 10 MB (with 2 there isn't room for its extensions, as it says), both screens, 16-bit colour on the 12-inch one, typing, menus, Restart and Shut Down, and 800K and 1.4 MB floppies formatted, checked and read back in a fresh start. The LC II from 4 to 10 MB and the Classic II from 2 to 10 MB reach the Finder. The Color Classic does too, from 4 to 10 MB, and typing, Shut Down, and 800K and 1.4 MB floppies read and formatted were right on it. The LC III reaches it with 4, 8, 12, 20 and 36 MB, from both of its ROMs, with 256 colours, thousands on the 12-inch screen and 560 x 384; it reads and formats 800K and 1.4 MB floppies. Virtual memory works on the LC II and LC III (System 7.5.3, 8 MB, a second disk to keep it on: 11 and 13 MB in all, with 32-bit addressing on); only as far as the Finder and About This Macintosh. None has been compared with a real one.
+
+# The built-in Macintosh SE/30 (0.27)
+
+`src/mac_machine/glue.rs` (its memory map, second VIA and video), `asc.rs` (the first Apple Sound Chip), `mac_video.s` (the video's own ROM), `adb.rs` and the clock chip of the SE, and the 68030 with its 68882. Things found the hard way:
+
+- Its screen is a NuBus card as far as the ROM knows, in slot $E, with a declaration ROM and a driver. Apple's is in a chip of its own, so `mac_video.s` is ours, written from Designing Cards and Drivers. `glue.rs` assembles it and adds the format block with its sum.
+- The directory's offset in the format block has only 24 bits; with the top byte $FF the Slot Manager says -307.
+- The driver's directory needs an entry for the 68020 (2) as well as the 68000 (1): the ROM looks for its own processor's, and without one it's a bus error soon after.
+- `$8040(a1)` is a negative displacement on the 68000 family, so the page's offset is added.
+- The driver makes VIA 1's PB6, which lets the video interrupt, an output. The ROM leaves it an input, and then no slot interrupt comes: the pointer never moves, though the rest works.
+- The two banks of RAM have the room the second VIA's PA6 and PA7 say, and come round again after both together. The ROM finds the end of memory by that: with only the second repeating, 8 MB was 20.
+- The serial chip has to rest for 2.2 microseconds between uses, and the board makes the processor wait for it (the Guide to the Macintosh Family Hardware says so). The ROM counts how often it can be read (TimeSCCDB, $D02), and the floppy's driver times the gap before a sector's data by that count, with a loop that reads VIA 1. Without the rest, a sector written to a 1.4 MB disk began inside the old one: -72.
+- A VIA answers the 68020 and 68030 once in each of its own clocks, if asked by the time that goes high (`via_wait` in `lc.rs`). That's worked out from what the driver needs, not from a document: with the 68000's longer wait the write still began two bytes late, and left scraps of the old mark: -71.
+- 8 MB is all that's offered, as the ROM is for 24-bit addresses and more needs MODE32.
+
+Seen: 1, 2, 4, 5 and 8 MB measured right; System 6.0.3, 6.0.8, 7.0 and 7.0.1 from a floppy and 7.5.3 from a hard disk to the Finder; the start-up sound and the alert; menus, Restart and Shut Down; an 800K floppy read, and 800K and 1.4 MB ones formatted. Not compared with a real one.
+
+# The built-in Macintosh IIci (0.27)
+
+It's in `v8.rs` as well (`asc` is there only for it), as the LC's V8 was made from its two chips, the RBV and the MDU; the keyboard, clock and sound chip are the SE/30's. Things found the hard way:
+
+- Its VIA 1 has bits 6, 4, 2 and 1 of port A as 1, 0, 1, 1, which is how the ROM knows it.
+- The banks of RAM are at 0 and $04000000, and the ROM brings them together with the MMU. The picture is at 0 in the first, which the ROM has at $FB000000, so what's physically at the bottom isn't low memory: look through `Mac::peek_word`.
+- The interrupt at a picture's end is a line that goes up again by itself as the next begins. System 7.5.3 waits for it to go up and then down with interrupts off, and if it's held until acknowledged that's for ever.
+- The colour table's registers are 4 bytes apart (address, data, mask), and a dot's bits are the bottom ones of its number there with ones above them. On the V8 they're the top ones.
+- The portrait screen has one wire, blue's, and its greys are what's in that column.
+
+Seen: System 7.5.3 from a hard disk to the Finder with 4, 5, 8, 16, 20 and 32 MB; 2, 4, 16 and 256 colours, and 2 and 16 greys on the portrait screen; 6.0.8 and 7.0 from a floppy (6.0.3 says it's too old for this Mac, and it is); 800K and 1.4 MB floppies formatted; the start-up sound and the alert; Restart and Shut Down. Not compared with a real one.
+
+## The AAA Programming Manual (29 Dec 2026)
+
+`data/aaa-manual/`: README, 19 chapters, `images/`, and `examples/`, in the program as the How To Code guides are (`src/aaa_manual.rs`, build.rs). `web/tools/make-howtocode.py` puts it on the website too.
+
+The public demo disk is `examples/aaa-demo-disk/` (its `build.sh` makes it from the starters, with a boot block of our own; the release workflow adds it to the downloads). Build it again when `amiga_aaa_tests.s`, `amiga_aaa_boing.s` or `amiga_bench.s` changes. AAADoom is GPL, so it's at github.com/jolyonralph/aaadoom and none of it is here.
+
+- Our own words throughout. Facts from Commodore's description, what's chosen marked **(chosen)** and listed in chapter 19. **When a choice in `amiga/src/aaa` changes, or something that isn't emulated is built, chapters 17 and 19 change too.** It says only what a program can see of Kickstart 3.3, which is what `kick33-spec/SPEC.md` says.
+- Chapter 15's numbers are what `ch15_timing.s` sends to the serial port (9600), in lines of 31.8 microseconds. Run it again after a change to the bus, the blitter or the processors.
+- `src/aaa_manual/tests.rs` loads each hardware example's hunks and starts it at `Bare` in start.i, four bytes in, with no ROM, and looks at the picture. The system's examples are only assembled there; they've been run on 3.3 (and `ch05` on an A1200 with 3.1) with `amirun`, and `ch13` with a mixed disc.
+- `ch14_dsp.s` holds `ch14_rings.dsp` assembled for $5003F220; a test compares them. The 13 longwords before it copy it into the DSP's own memory.
+- The pictures are `amirun`'s, made twice as high where the display is a television's. None shows the Shell, which has Commodore's words on it.
+- BLTFUNCX's upper byte, which we don't check whole: $43 is 8 bits to a pixel, $84 is 16, $08, $11, $22 and $05 the rest. The AAA Tests had $83 until this.
+
+## TFMX songs (30 Dec 2026)
+
+`src/chiptune/tfmx.rs` plays them as chip music: `Sequencer` is the engine and `Paula` the chip, with eight channels. Written from Jonathan H. Pickard's description (which may only be passed on whole, so it isn't here) and from what the original replay routines tell the sound chip, never from their code or from other players', which are GPL.
+
+- The samples are in another file, so whoever has a path passes the bytes through `chiptune::with_its_samples(path, bytes)`, which joins the two as a `TFHD` file. Without them a song says what's in it but doesn't play.
+- `.tfm` isn't taken for a song: it's TeX's font measurements.
+- Of 176 four-voice songs compared, 169 agree at every tick; the rest are a fade a tick out, one tick of one instrument, or a register shown before it's set. What the two kinds do differently is in the comments and in `tfmx_tests.rs`, whose expected numbers came from the originals.
+- Seven voices: a tick is `1 + max(x, -32) / 100` of the plain one. The four mixed voices are played as channels of their own, not mixed to eight bits at the Amiga's rate.
+- To compare: `songs_to_compare` and `sounds_to_compare` with LIMONITER_TFMX, a list of `mdat|smpl|song|ticks|out`. The songs are in testmedia's `tfmx` folder (their authors' own, never published).
+
+## OctaMED songs (30 Dec 2026)
+
+`src/tracker/load_med.rs` makes a `Song` of MMD0 to MMD3, `med_synth.rs` runs the synth sounds' two programs, and the player has OctaMED's own effects (`Fx::Bpm`, `Again`, `DeepVibrato`, `SetPitch`, `OffsetPart`, `SynthJump`). The layout is from Teijo Kinnunen's description (public domain); MMD2 and MMD3, and what players do, from OpenMPT's reader, whose licence is in `data/openmpt-license.txt` and Part 3f of the notices.
+
+- The player's tempo is a fraction now (`Player::tempo`, f64), because OctaMED's fall between whole beats and go past 255: `Song::tempo_16ths` and `Fx::Bpm` hold them. `Song::tempo` is still the nearest a byte can say.
+- Slides run on the first tick too (`fast_slides`) unless the song has the flag for the others' way.
+- An instrument over several octaves has its highest sample first, each of the others twice as long. The keymap holds the note played as well as the sample, so `Song::resolve` uses both for `Format::Med`, as for IT.
+- Notes above B-3 come down an octave at a time on the Amiga's four channels, but not in songs SoundStudio mixes.
+- FFF beside a note does nothing: the note plays.
+- `load_med::plain` makes the song an .xm can hold, for LimTracker, the piano roll and AAA: one instrument for each sample used, slides on five ticks for six, speed and tempo halved past 255, blocks past 256 rows split, each channel's side in the volume column, synth sounds recorded.
+- To compare: the 40 songs in testmedia's `octamed` folder (their authors' own, never published), `real_songs_are_read_and_played` with LIMONITER_MED and LIMONITER_MED_OUT, and a **current** libopenmpt. Ubuntu's 0.6.1 has an older reader that gets octave instruments and SoundStudio's songs wrong. libopenmpt cuts each tick down to a whole sample where ours rounds, so the two drift apart by a fifth of a second in a minute at most, and it goes on past FFE, the end of the song.

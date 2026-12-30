@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 const MOST: usize = 200;
 
 /// Words before a path that isn't quoted: assembler includes and the like.
-const BARE_BEFORE: [&str; 6] = ["include ", "incbin ", "INCLUDE ", "INCBIN ", ".include ", ".incbin "];
+const BARE_BEFORE: [&str; 8] = ["include ", "incbin ", "INCLUDE ", "INCBIN ", ".include ", ".incbin ", "incdsp ", "INCDSP "];
 
 /// If the cursor is in a path being typed, where its last part starts (by character) and the names that could
 /// finish it: folders first, each with a / after it.

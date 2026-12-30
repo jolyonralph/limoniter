@@ -259,3 +259,122 @@ pub fn tf(input: TokenStream) -> TokenStream {
     ];
     vec![group(Delimiter::Brace, outer)].into_iter().collect()
 }
+
+/// The fields in a struct's or a variant's brackets: each one's name, if it has one, its type, and whether it's kept.
+fn fields(inside: TokenStream, named: bool) -> Vec<(Option<String>, String, bool)> {
+    let mut all = Vec::new();
+    let (mut part, mut depth) = (Vec::new(), 0);
+    let mut parts = Vec::new();
+    for token in inside {
+        if let TokenTree::Punct(mark) = &token {
+            match mark.as_char() {
+                '<' => depth += 1,
+                // An arrow's isn't a bracket.
+                '>' if !matches!(part.last(), Some(TokenTree::Punct(before)) if before.as_char() == '-') => depth -= 1,
+                ',' if depth == 0 => {
+                    parts.push(std::mem::take(&mut part));
+                    continue;
+                }
+                _ => {}
+            }
+        }
+        part.push(token);
+    }
+    if !part.is_empty() {
+        parts.push(part);
+    }
+    for part in parts {
+        let mut kept = true;
+        let mut tokens = part.into_iter().peekable();
+        while let Some(TokenTree::Punct(mark)) = tokens.peek()
+            && mark.as_char() == '#'
+        {
+            tokens.next();
+            kept &= !tokens.next().is_some_and(|attribute| attribute.to_string().replace(' ', "") == "[kept(skip)]");
+        }
+        if matches!(tokens.peek(), Some(TokenTree::Ident(word)) if word.to_string() == "pub") {
+            tokens.next();
+            if matches!(tokens.peek(), Some(TokenTree::Group(group)) if group.delimiter() == Delimiter::Parenthesis) {
+                tokens.next();
+            }
+        }
+        let name = named.then(|| tokens.next().map(|name| name.to_string()).unwrap_or_default());
+        if named {
+            tokens.next();
+        }
+        all.push((name, tokens.collect::<TokenStream>().to_string(), kept));
+    }
+    all
+}
+
+/// Keeps a struct or an enum as bytes, field by field (see the `limoniter-kept` library, whose trait this is). It takes
+/// those with no type or lifetime of their own to be given.
+#[proc_macro_derive(Kept, attributes(kept))]
+pub fn kept(input: TokenStream) -> TokenStream {
+    let mut tokens = input.into_iter();
+    let kind = tokens.find_map(|token| match token {
+        TokenTree::Ident(word) if matches!(word.to_string().as_str(), "struct" | "enum") => Some(word.to_string()),
+        _ => None,
+    });
+    let name = tokens.next().map(|name| name.to_string()).unwrap_or_default();
+    let body = tokens.find_map(|token| match token {
+        TokenTree::Group(group) => Some(group),
+        _ => None,
+    });
+    const T: &str = "::limoniter_kept::Kept";
+    let mut shape = format!("let all = ::limoniter_kept::name({name:?});");
+    let mut add = |name: &str, kind: &str| {
+        shape += &format!("let all = ::limoniter_kept::mix(all, ::limoniter_kept::name({name:?}));");
+        if !kind.is_empty() {
+            shape += &format!("let all = ::limoniter_kept::mix(all, <{kind} as {T}>::SHAPE);");
+        }
+    };
+    let (keep, read, back);
+    if kind.as_deref() == Some("struct") {
+        let named = body.as_ref().is_some_and(|body| body.delimiter() == Delimiter::Brace);
+        let all = body.map(|body| fields(body.stream(), named)).unwrap_or_default();
+        let (mut keeps, mut reads, mut backs) = (String::new(), String::new(), String::new());
+        for (n, (field, kind, _)) in all.iter().enumerate().filter(|(_, (_, _, kept))| *kept) {
+            let field = field.clone().unwrap_or_else(|| n.to_string());
+            add(&field, kind);
+            keeps += &format!("{T}::keep(&self.{field}, to);");
+            reads += &format!("{field}: <{kind} as {T}>::read(from)?,");
+            backs += &format!("{T}::back(&mut self.{field}, from)?;");
+        }
+        keep = keeps;
+        read = if all.iter().all(|(_, _, kept)| *kept) { format!("Some({name} {{ {reads} }})") } else { "None".into() };
+        back = format!("fn back(&mut self, from: &mut &[u8]) -> Option<()> {{ {backs} Some(()) }}");
+    } else {
+        let (mut keeps, mut reads) = (String::new(), String::new());
+        let mut variants = body.map(|body| body.stream().into_iter().peekable()).into_iter().flatten().peekable();
+        let mut n = 0u8;
+        while let Some(token) = variants.next() {
+            let TokenTree::Ident(variant) = token else { continue };
+            let group = match variants.peek() {
+                Some(TokenTree::Group(group)) => Some(group.clone()),
+                _ => None,
+            };
+            let named = group.as_ref().is_some_and(|group| group.delimiter() == Delimiter::Brace);
+            let all = group.map(|group| fields(group.stream(), named)).unwrap_or_default();
+            add(&variant.to_string(), "");
+            let (mut binds, mut kept, mut made) = (String::new(), String::new(), String::new());
+            for (at, (field, kind, _)) in all.iter().enumerate() {
+                let field = field.clone().unwrap_or_else(|| at.to_string());
+                add(&field, kind);
+                binds += &format!("{field}: kept_{at},");
+                kept += &format!("{T}::keep(kept_{at}, to);");
+                made += &format!("{field}: <{kind} as {T}>::read(from)?,");
+            }
+            keeps += &format!("{name}::{variant} {{ {binds} }} => {{ to.push({n}); {kept} }}");
+            reads += &format!("{n} => {name}::{variant} {{ {made} }},");
+            n += 1;
+        }
+        keep = format!("match self {{ {keeps} }}");
+        read = format!("Some(match <u8 as {T}>::read(from)? {{ {reads} _ => return None }})");
+        back = String::new();
+    }
+    let made = format!(
+        "impl {T} for {name} {{ const SHAPE: u64 = {{ {shape} all }}; #[allow(unused_variables)] fn keep(&self, to: &mut Vec<u8>) {{ {keep} }} #[allow(unused_variables)] fn read(from: &mut &[u8]) -> Option<Self> {{ {read} }} {back} }}"
+    );
+    made.parse().expect("it's Rust")
+}

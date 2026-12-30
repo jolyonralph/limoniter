@@ -290,9 +290,13 @@ impl Limoniter {
                 egui::Grid::new("disasm-grid").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
                     ui.label(crate::i18n::tr("Processor"));
                     ui.horizontal(|ui| {
-                        for (cpu, name) in [(Cpu::Z80, "Z80 (and the Next's)"), (Cpu::M6502, "6502"), (Cpu::M6809, "6809"), (Cpu::M68k, "68000"), (Cpu::Sm83, "SM83 (Game Boy)"), (Cpu::Spc700, "SPC700")] {
+                        for (cpu, name) in [(Cpu::Z80, "Z80 (and the Next's)"), (Cpu::M6502, "6502"), (Cpu::M6809, "6809"), (Cpu::M68k, "68000"), (Cpu::Sm83, "SM83 (Game Boy)"), (Cpu::Spc700, "SPC700"), (Cpu::Dsp3210, "DSP3210")] {
                             if ui.radio(!state.icl2900 && !state.x86 && !state.arm && state.arm_later.is_none() && state.cpu == cpu, name).clicked() {
                                 (state.cpu, state.icl2900, state.x86, state.arm, state.arm_later) = (cpu, false, false, false, None);
+                                // Where a program is in the chip's own memory.
+                                if cpu == Cpu::Dsp3210 && (state.origin == "$0" || state.origin.is_empty()) {
+                                    state.origin = "$5003F220".into();
+                                }
                             }
                         }
                         if ui.radio(state.x86, crate::i18n::tr("x86")).clicked() {
@@ -593,6 +597,26 @@ impl Limoniter {
                 let mut doc = Document::untitled(format!("{stem}.sfl"), &PRESETS[0]);
                 doc.text.set_content(crate::i18n::comments(&listing).lines().map(str::to_string).collect());
                 self.push_listing(doc, None);
+                self.active = self.docs.len() - 1;
+                self.pending_focus = true;
+                return true;
+            }
+            if state.cpu == Cpu::Dsp3210 {
+                let Some(origin) = number32(&state.origin) else {
+                    state.error = crate::i18n::tr("Say where it loads: $8000, or 32768.").into();
+                    return true;
+                };
+                let source = limoniter_dsp3210::disasm::program(&state.bytes, origin);
+                let stem = state.stem.clone();
+                self.dialog = Dialog::None;
+                let mut doc = Document::untitled(format!("{stem}.dsp"), &PRESETS[0]);
+                doc.text.set_content(source.lines().map(str::to_string).collect());
+                highlight::load_now();
+                if let Some((_, syntax)) = highlight::engine().and_then(|e| e.names().iter().find(|(n, _)| n == crate::highlight::ASM_DSP3210)) {
+                    doc.set_language(Language::Named(*syntax));
+                }
+                doc.update_syntax();
+                self.push_listing(doc, Some(Cpu::Dsp3210));
                 self.active = self.docs.len() - 1;
                 self.pending_focus = true;
                 return true;

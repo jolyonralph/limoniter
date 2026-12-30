@@ -115,11 +115,16 @@ impl Clock {
             Place::Protect => self.protected = byte & 0x80 != 0,
             _ if self.protected => {}
             Place::Second(n) => self.seconds = self.seconds & !(0xFF << (8 * n)) | u32::from(byte) << (8 * n),
-            Place::Ram(at) if self.kept[usize::from(at)] != byte => {
-                self.kept[usize::from(at)] = byte;
-                self.changes += 1;
-            }
-            _ => {}
+            Place::Ram(at) => self.keep(at, byte),
+            Place::Test => {}
+        }
+    }
+
+    /// Puts a byte in the parameter RAM.
+    pub fn keep(&mut self, at: u8, byte: u8) {
+        if self.kept[usize::from(at)] != byte {
+            self.kept[usize::from(at)] = byte;
+            self.changes += 1;
         }
     }
 }

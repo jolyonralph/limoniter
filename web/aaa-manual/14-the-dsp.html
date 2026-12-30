@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>14. The DSP3210 · The AAA Programming Manual</title>
+  <meta name="description" content="The Amiga 5000 has an AT&amp;T DSP3210 at 50 MHz.">
+  <link rel="canonical" href="https://limoniter.com/aaa-manual/14-the-dsp.html">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://limoniter.com/aaa-manual/14-the-dsp.html">
+  <meta property="og:site_name" content="Limoniter">
+  <meta property="og:title" content="14. The DSP3210 · The AAA Programming Manual">
+  <meta property="og:description" content="The Amiga 5000 has an AT&amp;T DSP3210 at 50 MHz.">
+  <meta property="og:image" content="https://limoniter.com/images/social.png">
+  <link rel="icon" type="image/png" href="../images/icon.png">
+  <link rel="stylesheet" href="../css/style.css">
+  <script src="../js/main.js" defer></script>
+</head>
+<body>
+  <!-- Made from data/aaa-manual/14-the-dsp.md by tools/make-howtocode.py. Change that file, not this one. -->
+  <a class="skip" href="#main">Skip to the content</a>
+
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="../index.html">
+        <img src="../images/icon.png" alt="" width="32" height="32">
+        <span>Limoniter</span>
+      </a>
+      <button class="menu-button" aria-expanded="false" aria-controls="nav">Menu</button>
+      <nav id="nav" class="nav">
+        <a href="../index.html#ide">IDE</a>
+        <a href="../index.html#features">Everyday work</a>
+        <a href="../index.html#retro">Older computers</a>
+        <a href="../index.html#machines">Machines</a>
+        <a href="../index.html#send">Send to device</a>
+        <a href="../index.html#screens">Screenshots</a>
+        <a href="../index.html#get">Download</a>
+        <a href="../whats-new.html">What's new</a>
+        <a href="index.html">Guide</a>
+        <a href="https://github.com/jolyonralph/limoniter" class="nav-github">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="section article guide">
+    <div class="wrap guide-layout">
+      <nav class="guide-pages" aria-label="The guide">
+        <p class="guide-pages-title">The AAA Programming Manual</p>
+        <ol>
+<li><a href="index.html">The AAA Programming Manual</a></li>
+<li><a href="01-introduction.html">1. Introduction</a></li>
+<li><a href="02-the-machine.html">2. The machine</a></li>
+<li><a href="03-a-first-program.html">3. A first program, with the system</a></li>
+<li><a href="04-drawing-and-pixels.html">4. Drawing and pixels</a></li>
+<li><a href="05-programs-for-every-amiga.html">5. Programs for every Amiga</a></li>
+<li><a href="06-taking-the-hardware.html">6. Taking the hardware</a></li>
+<li><a href="07-the-display.html">7. The display</a></li>
+<li><a href="08-the-copper.html">8. The copper</a></li>
+<li><a href="09-the-blitter.html">9. The blitter</a></li>
+<li><a href="10-sprites-and-the-overlay.html">10. Sprites and the overlay</a></li>
+<li><a href="11-sound.html">11. Sound</a></li>
+<li><a href="12-genlock.html">12. Genlock</a></li>
+<li><a href="13-discs-and-disks.html">13. Discs and disks</a></li>
+<li><a href="14-the-dsp.html" aria-current="page">14. The DSP3210</a></li>
+<li><a href="15-speed-and-timing.html">15. Speed and timing</a></li>
+<li><a href="16-converting-aa-games-and-demos.html">16. Converting AA games and demos</a></li>
+<li><a href="17-registers.html">17. Index of registers</a></li>
+<li><a href="18-calls.html">18. Index of calls</a></li>
+<li><a href="19-what-isnt-certain.html">19. What isn&#x27;t certain</a></li>
+        </ol>
+      </nav>
+      <div class="guide-page">
+        <p class="back"><a href="../index.html">‹ Limoniter</a></p>
+        <h1>14. The DSP3210</h1>
+        <div class="article-lead">
+<p>The Amiga 5000 has an AT&amp;T DSP3210 at 50 MHz. Commodore's last designs for a big Amiga had the same chip. It's a second processor, made for sound and pictures: it can do a multiplication and an addition of real numbers with every instruction, and there are 12.5 million of those a second.</p>
+<p>The AAA Amiga has none, so have another way of doing the job.</p>
+        </div>
+<nav class="contents" aria-label="On this page">
+<ul>
+<li><a href="#is-it-there">Is it there?</a></li>
+<li><a href="#how-it-starts">How it starts</a></li>
+<li><a href="#talking-to-it">Talking to it</a></li>
+<li><a href="#its-program">Its program</a></li>
+<li><a href="#assembling-it">Assembling it</a></li>
+<li><a href="#finding-what-s-wrong">Finding what's wrong</a></li>
+<li><a href="#what-it-s-good-at">What it's good at</a></li>
+</ul>
+</nav>
+<h2 id="is-it-there">Is it there?</h2>
+<div class="code-block"><pre><code>	move.l	$DD005C,d0
+	addq.l	#1,d0
+	beq	.none			; all ones: nothing's there</code></pre></div>
+<p><code>$DD0080</code> is a byte. 0 holds it in reset, and <code>$81</code> lets it go.</p>
+<p><strong>Look for the AAA chips first</strong> (chapter 2). On other machines something else may be at that address.</p>
+<h2 id="how-it-starts">How it starts</h2>
+<p>The DSP starts at the address that's in longword 0, and it sees the same memory as everybody. It also has 8K of its own, at <code>$5003E000</code>, where its program should be. What it fetches from there costs no one else anything, and comes at once.</p>
+<p>So a program begins with a few instructions that copy the rest in and jump to it. <a href="examples/ch14_load.dsp"><code>examples/ch14_load.dsp</code></a> is those, and you can use it as it is.</p>
+<h2 id="talking-to-it">Talking to it</h2>
+<p>Two processors and a cache between them: that's what goes wrong.</p>
+<ul><li><strong>Put the job in video RAM.</strong> The emulated machines don't cache that. The 68040 keeps what you write to fast RAM in its cache, and the DSP reads what was there before.</li><li>If something has to be in fast RAM, call <code>CacheClearU</code> after writing it, and before you say that it's there.</li><li><strong>Write the flag last.</strong> Everything else is then there when it's seen.</li><li>One side only writes "asked", and the other only "done". Neither has to ask before writing.</li></ul>
+<p><a href="examples/ch14_dsp.s"><code>examples/ch14_dsp.s</code></a> asks for a picture, shows it when it's done, and asks for the next. The DSP draws it straight into video RAM.</p>
+<figure class="guide-shot"><img src="images/dsp.png" alt="Rings round two places, crossing" loading="lazy"></figure>
+<p>It's 65,536 pixels, two squares and two sums to each, and it does about six of them a second. The 68040 has nearly all its time left.</p>
+<h2 id="its-program">Its program</h2>
+<p><a href="examples/ch14_rings.dsp"><code>examples/ch14_rings.dsp</code></a> is the source. The language looks like C and isn't. A line is one instruction, and one can do several things:</p>
+<div class="code-block"><pre><code>    *r5++ = a0 = a1 + *r1++ * *r2++</code></pre></div>
+<p>reads two numbers, multiplies them, adds <code>a1</code>, stores the answer in memory and in <code>a0</code>, and moves three pointers on. That's the instruction to build everything round.</p>
+<h3 id="late-answers">Late answers</h3>
+<p>It starts an instruction before the last ones are finished, and it doesn't wait for you.</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">What you've made</th>
+<th scope="col">Can be used</th>
+</tr></thead><tbody>
+<tr>
+<th scope="row"><code>a0</code>, in a sum</th>
+<td>in the next instruction</td>
+</tr>
+<tr>
+<th scope="row"><code>a0</code>, in a multiplication</th>
+<td>three instructions later</td>
+</tr>
+<tr>
+<th scope="row">Something stored by a real-number instruction</th>
+<td>four later</td>
+</tr>
+<tr>
+<th scope="row">A register loaded from memory</th>
+<td>the next but one</td>
+</tr>
+<tr>
+<th scope="row">A jump</th>
+<td>is taken after the instruction that follows it</td>
+</tr>
+</tbody></table></div>
+<p>The chip gives you the old value and says nothing. The assembler does: it underlines what's too soon, and says how much later would do. Put a <code>nop</code> in while you get it working, and then find something useful to do there. The example still has its <code>nop</code>s, so it could be faster.</p>
+<p>Using the old value on purpose is a good trick. The Mandelbrot in the AAA Tests does it all through its inner loop. Put <code>.late</code> in front of such a part, and <code>.late off</code> after it, and nothing's said about it.</p>
+<p>Three things are mistakes and not only warnings, as they were for AT&amp;T's own assembler:</p>
+<ul><li>using a register in the instruction after the one that loads it</li><li>storing a register right after a real-number instruction whose first number comes from memory</li><li>using a pointer, other than to store through again, right after a real-number instruction that stores through it and moves it on.</li></ul>
+<p>Limoniter's DSP does what you'd expect with all three, so a program from elsewhere may work here and not on the real chip.</p>
+<h3 id="numbers">Numbers</h3>
+<p>Its real numbers aren't in the 68040's form, though they're 32 bits too. Pass whole numbers, and let the DSP turn them: <code>a0 = float32(*r1)</code>, and back with <code>int32</code>.</p>
+<h2 id="assembling-it">Assembling it</h2>
+<p>Limoniter's 68000 assembler takes a DSP program in, and assembles it as it does:</p>
+<div class="code-block"><pre><code>Rings:	INCDSP	"ch14_rings.dsp"</code></pre></div>
+<ul><li>The program says where it will run, by <code>.org 0x5003F220</code> at its top, or the 68000's source does, by a number after the name: <code>INCDSP "rings.dsp",$5003F220</code>.</li><li>With a label in front, the DSP's own labels can be used from the 68000's side. <code>round</code> in the DSP's source is <code>Rings_round</code>.</li><li>A mistake in the DSP's source is shown in its own file.</li></ul>
+<p>Open a <code>.dsp</code> file and it's coloured, and checked as you type. The Output panel and the instruction reference know its instructions. F9 there finds the 68000 source in the same folder that takes it in, and runs that. Assemble and save writes the bytes alone, to a <code>.bin</code>.</p>
+<p>Besides AT&amp;T's language there are <code>.word</code>, <code>.half</code>, <code>.byte</code>, <code>.float</code> (in the chip's own form), <code>.space</code>, <code>.align</code>, <code>.org</code>, <code>.include</code>, <code>.incbin</code> and <code>.late</code>. <code>lo(x)</code> and <code>hi(x)</code> are the halves of an address.</p>
+<p>It works the other way too: Tools, Disassemble has the DSP3210, and what it writes can be assembled again.</p>
+<h2 id="finding-what-s-wrong">Finding what's wrong</h2>
+<p>Set breakpoints beside the lines of the <code>.dsp</code> file and press F9 on the 68000 source that takes it in. The DSP stops before that instruction, and the rest of the machine with it. <strong>Step the DSP</strong>, or the Step key, does one instruction.</p>
+<p>The panel's <strong>Signal processor</strong> shows what's hard to work out in your head:</p>
+<ul><li>each accumulator as it is, and beside it what the multiplier would be given of it <em>now</em>, if that's still the older one</li><li>the numbers on their way to memory, and how many instructions until they're there</li><li>the flags as they are, and as a branch would see them now</li><li>the loop it's in, and the DSP's own memory</li></ul>
+<p>The lines are found by address, so give <code>.org</code>, or <code>INCDSP</code>, the address that the code runs at, not the one it's copied from.</p>
+<h2 id="what-it-s-good-at">What it's good at</h2>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col"></th>
+<th scope="col">68030, 25 MHz</th>
+<th scope="col">68040, 33 MHz</th>
+<th scope="col">DSP</th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">The Mandelbrot set, 320x240, 64 rounds</th>
+<td>14.7 s</td>
+<td>3.2 s</td>
+<td>1.24 s</td>
+</tr>
+</tbody></table></div>
+<p>That's from the AAA Tests, whose Mandelbrot can use any of them. An MP3 player is the other thing it's been used for here, and it plays CD-quality stereo as it decodes.</p>
+<p>Leave it out for things with many decisions in them. And don't have it copy pictures: the blitter does that.</p>
+<p>---</p>
+        <nav class="pager" aria-label="Back and next">
+<a class="pager-back" href="13-discs-and-disks.html"><span>Back</span>13. Discs and disks</a>
+<a class="pager-next" href="15-speed-and-timing.html"><span>Next</span>15. Speed and timing</a>
+        </nav>
+      </div>
+    </div>
+  </main>
+
+  <footer class="bottom">
+    <div class="wrap bottom-inner">
+      <p><img src="../images/icon.png" alt="" width="20" height="20"> The AAA Programming Manual is CC0: copy it, change it, use it for anything. Limoniter is free software under the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>.</p>
+      <p><a href="../index.html#name">Why is it called Limoniter?</a> · <a href="https://github.com/jolyonralph/limoniter">GitHub</a> · <a href="../features.html">Full feature list</a> · <a href="../formats.html">File formats</a> · <a href="../whats-new.html">What's new</a> · <a href="../compare.html">How it compares</a></p>
+    </div>
+  </footer>
+
+  <dialog class="lightbox" aria-label="Screenshot">
+    <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    <img alt="">
+  </dialog>
+</body>
+</html>

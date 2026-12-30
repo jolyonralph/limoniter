@@ -45,6 +45,11 @@ pub enum AmigaAsk {
     SetRegister(usize, u32),
     /// Changes memory.
     Write(u32, Vec<u8>),
+    /// The built-in Amiga's alone: all that it's to stop for, with the rules it's to judge itself.
+    Marks(Box<crate::amiga_own_debug::Marks>),
+    /// And one instruction run, wherever it is; and one of its signal processor's.
+    StepInstruction,
+    StepDsp,
 }
 
 /// Where an Amiga program stopped, beyond what every stop says.
@@ -61,6 +66,41 @@ pub struct AmigaStop {
     pub serial: u64,
     /// What's been printed through the emulator's debug output (kprintf), most recent last.
     pub output: String,
+    /// The instructions from where it stopped, where the debugger gives them.
+    pub code: Vec<(u32, String)>,
+    /// And from the built-in Amiga, what its chips are doing.
+    pub chips: Option<Box<ChipsNow>>,
+    pub dsp: Option<Box<DspNow>>,
+}
+
+/// What the built-in Amiga's chips are doing.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ChipsNow {
+    pub now: limoniter_amiga::debug::Chips,
+    /// The copper's list around where it is.
+    pub copper: Vec<(u32, String)>,
+    /// AAA's own registers.
+    pub registers: Vec<(u16, u32)>,
+}
+
+/// The signal processor, as it is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DspNow {
+    /// It stopped the machine; and the instruction it's to do next, if it isn't held or waiting.
+    pub stopped: bool,
+    pub coming: Option<u32>,
+    pub level: limoniter_dsp3210::Level,
+    pub r: [u32; 23],
+    /// The accumulators now, and as they were one and two instructions ago.
+    pub a: [[u64; 4]; 3],
+    pub stores: Vec<(u8, u32, u32, u8)>,
+    pub looping: Option<(u32, u32, u32, u32)>,
+    pub flags: (u8, u8, u8),
+    /// The instructions from there, and the first one's bytes.
+    pub code: Vec<(u32, String)>,
+    pub first: Vec<u8>,
+    /// Its own two kilowords.
+    pub own: Vec<u8>,
 }
 
 impl AmigaStop {
@@ -105,6 +145,18 @@ pub struct Shown {
     /// Memory to change: where, and the bytes in hex, as typed.
     pub poke_at: String,
     pub poke_bytes: String,
+    /// The built-in Amiga's: what it was last told to stop for, the places to stop at that aren't lines, and one being typed.
+    pub marks: Option<crate::amiga_own_debug::Marks>,
+    pub places: Vec<u32>,
+    pub place: String,
+    pub no_crashes: bool,
+    /// What it can be seen doing, for the built-in Amiga; and whether its panel has been opened or put away.
+    pub live: Option<std::sync::Arc<std::sync::Mutex<crate::amiga_own_debug::Live>>>,
+    pub open: Option<bool>,
+    /// The program as it was assembled for this run.
+    pub assembly: Option<std::sync::Arc<Assembly>>,
+    /// The stop whose line has been gone to.
+    pub gone_to: u64,
 }
 
 /// A register (D0-D7, A0-A7 or SP, PC, SR, CCR, with .B, .W or .L for part of one) or a flag (XF, NF, ZF, VF, CF)
@@ -563,7 +615,7 @@ impl Session<'_> {
         }
         let source = self.program.to_source(&self.bases, registers[PC]);
         let words = REGISTER_NAMES.iter().zip(registers).map(|(name, value)| format!("{name} {value:08X}")).collect();
-        let amiga = AmigaStop { registers, bases: self.bases.clone(), memory, source, serial: self.serial, output: self.gdb.output.clone() };
+        let amiga = AmigaStop { registers, bases: self.bases.clone(), memory, source, serial: self.serial, output: self.gdb.output.clone(), code: Vec::new(), chips: None, dsp: None };
         Ok(Stop { pc: registers[PC] as u16, words, reason, amiga: Some(Box::new(amiga)), ..Stop::default() })
     }
 
@@ -825,8 +877,8 @@ pub fn talk(port: u16, program: Program, breakpoints: Vec<i64>, asked: &Receiver
                     None => next = Some(Ask::Finish),
                 }
             }
-            // The Z80's breakpoints and watches, and a pause while it's stopped, mean nothing here.
-            Ask::Breakpoints(_) | Ask::Watches(_) | Ask::Accesses(_) | Ask::Pause => {}
+            // The Z80's breakpoints and watches, what's only for the built-in Amiga, and a pause while it's stopped.
+            Ask::Amiga(AmigaAsk::Marks(_) | AmigaAsk::StepInstruction | AmigaAsk::StepDsp) | Ask::Breakpoints(_) | Ask::Watches(_) | Ask::Accesses(_) | Ask::Pause => {}
             Ask::Finish => {
                 session.wanted.clear();
                 session.temporary.clear();

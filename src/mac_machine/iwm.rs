@@ -7,6 +7,7 @@
 //! one, after the first 24, a 0. A byte is ready once its top bit is 1.
 
 use super::disk::{Drive, Kind, ONE};
+use super::swim::Swim;
 
 /// The lines, in their addresses' order.
 const CA2: u8 = 2;
@@ -38,6 +39,8 @@ pub struct Iwm {
     ran_dry: bool,
     writing: bool,
     noise: u32,
+    /// The SWIM's other half, if that's what it is.
+    pub swim: Option<Swim>,
 }
 
 impl Iwm {
@@ -57,6 +60,7 @@ impl Iwm {
             ran_dry: false,
             writing: false,
             noise: 1,
+            swim: (internal == Kind::Super).then(Swim::default),
         }
     }
 
@@ -65,6 +69,7 @@ impl Iwm {
         self.lines = 0;
         self.mode = 0;
         self.writing = false;
+        self.swim.iter_mut().for_each(Swim::reset);
         self.drives.iter_mut().for_each(|d| d.motor = false);
     }
 
@@ -83,13 +88,20 @@ impl Iwm {
 
     /// The drive's light is on.
     pub fn busy(&self, drive: usize) -> bool {
-        self.drives[drive].motor && self.on(ENABLE) && self.which() == drive
+        let chosen = match self.swim.as_ref().filter(|s| s.on) {
+            Some(swim) => swim.drive() == Some(drive),
+            None => self.on(ENABLE) && self.which() == drive,
+        };
+        self.drives[drive].motor && chosen
     }
 
     /// An address touched: its line changes, and then it's a read or a write. `side` is the VIA's SEL line, which chooses the head as
     /// well as the drive's signals.
     pub fn access(&mut self, address: u8, write: Option<u8>, side: bool, now: u64) -> u8 {
         self.catch_up(side, now);
+        if self.swim.as_ref().is_some_and(|s| s.on) {
+            return self.access_swim(address, write, side, now);
+        }
         let (line, on) = (address >> 1 & 7, address & 1 != 0);
         let before = self.lines;
         self.lines = self.lines & !(1 << line) | u8::from(on) << line;
@@ -107,7 +119,8 @@ impl Iwm {
                 }
                 let value = self.ready;
                 if value & 0x80 != 0 && self.let_go_at.is_none() {
-                    self.let_go_at = Some(now + 14);
+                    // Fourteen of its own clocks, and the SWIM's is twice as fast.
+                    self.let_go_at = Some(now + if self.swim.is_some() { 7 } else { 14 });
                 }
                 value
             }
@@ -135,11 +148,41 @@ impl Iwm {
                         self.waiting = Some(value);
                     } else {
                         self.mode = value;
+                        if let Some(swim) = &mut self.swim {
+                            swim.knock(value, self.lines);
+                        }
                     }
                 }
                 0xFF
             }
         }
+    }
+
+    /// The same, while the SWIM's other half is the one that's there.
+    fn access_swim(&mut self, address: u8, write: Option<u8>, side: bool, now: u64) -> u8 {
+        let Some(swim) = &mut self.swim else { return 0xFF };
+        let which = swim.drive().filter(|which| *which == 1 || !self.upper);
+        let before = swim.lines();
+        if address & 8 != 0 {
+            let signal = (before & 4) << 1 | (before & 2) << 1 | (before & 1) << 1 | u8::from(side);
+            let sense = which.is_none_or(|which| self.drives[which].sense(signal, now));
+            return swim.read(address, sense);
+        }
+        if let Some(value) = write {
+            swim.write(address, value);
+        }
+        let lines = swim.lines();
+        if lines & !before & 1 << STROBE != 0
+            && let Some(which) = which
+        {
+            self.drives[which].tell((lines & 3) << 1 | u8::from(side), lines >> CA2 & 1 != 0, now);
+        }
+        // The IWM's own lines are the same ones, and it comes back with them as they are.
+        self.lines = self.lines & 0xF0 | lines & 15;
+        if !swim.on {
+            self.lines &= 0x0F;
+        }
+        0xFF
     }
 
     fn stop_writing(&mut self) {
@@ -154,6 +197,12 @@ impl Iwm {
 
     /// Takes the disk on to where it is now.
     pub fn catch_up(&mut self, side: bool, now: u64) {
+        if let Some(swim) = self.swim.as_mut().filter(|s| s.on) {
+            if let Some(which) = swim.drive() {
+                swim.catch_up(&mut self.drives[which], usize::from(side), now);
+            }
+            return;
+        }
         if !self.on(ENABLE) || self.nobody() {
             return;
         }

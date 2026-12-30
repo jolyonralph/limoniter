@@ -335,7 +335,8 @@ impl CodeIntel {
         if !text.starts_with(char::is_whitespace) {
             words.next();
         }
-        let operand = self.cpu.is_some() && words.next().is_some();
+        // The DSP3210's words are in the middle of its statements.
+        let operand = self.cpu.is_some_and(|cpu| cpu != Cpu::Dsp3210) && words.next().is_some();
         if let Some(assembly) = &self.assembly {
             // The label this line is under, whose local labels can be reached from here.
             let scope = assembly.definitions.iter().rfind(|d| d.file == self.file && d.line <= line && d.written == d.name).map(|d| d.name.clone()).unwrap_or_default();
@@ -418,6 +419,7 @@ fn words_for(cpu: Cpu) -> Vec<String> {
         Cpu::Spc700 => &[
             "adc", "addw", "and", "and1", "asl", "bbc", "bbs", "bcc", "bcs", "beq", "bmi", "bne", "bpl", "bra", "brk", "bvc", "bvs", "call", "cbne", "clr1", "clrc", "clrp", "clrv", "cmp", "cmpw", "daa", "das", "dbnz", "dec", "decw", "di", "div", "ei", "eor", "eor1", "inc", "incw", "jmp", "lsr", "mov", "mov1", "movw", "mul", "nop", "not1", "notc", "or", "or1", "pcall", "pop", "push", "ret", "reti", "rol", "ror", "sbc", "set1", "setc", "setp", "sleep", "stop", "subw", "tcall", "tclr1", "tset1", "xcn",
         ],
+        Cpu::Dsp3210 => return crate::asm::dsp3210::WORDS.iter().chain(crate::asm::dsp3210::DIRECTIVES).map(|w| w.to_string()).collect(),
         Cpu::Arm => &[
             "adc", "add", "adr", "and", "b", "beq", "bne", "bcs", "bcc", "bmi", "bpl", "bvs", "bvc", "bhi", "bls", "bge", "blt", "bgt", "ble", "bic", "bl", "cdp", "cmn", "cmp", "eor", "ldc", "ldmfd", "ldmia", "ldmib", "ldmda", "ldmdb", "ldr", "ldrb", "mcr", "mla", "mov", "movs", "mrc", "mul", "mvn", "nop", "orr", "rsb", "rsc", "sbc", "stc", "stmfd", "stmia", "stmib", "stmda", "stmdb", "str", "strb", "sub", "subs", "swi", "swp", "swpb", "teq", "teqp", "tst",
             "dcb", "dcw", "dcd", "equb", "equw", "equd", "equs", "align",

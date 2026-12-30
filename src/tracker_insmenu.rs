@@ -14,6 +14,7 @@ pub enum InsItem {
     SaveOne,
     SaveAll,
     Edit,
+    Program,
     Replace,
     LoadFile,
     FromSynth,
@@ -22,7 +23,7 @@ pub enum InsItem {
 }
 
 impl InsItem {
-    pub const ALL: [InsItem; 10] = [InsItem::Play, InsItem::Rename, InsItem::SaveOne, InsItem::SaveAll, InsItem::Edit, InsItem::Replace, InsItem::LoadFile, InsItem::FromSynth, InsItem::SaveWav, InsItem::Clear];
+    pub const ALL: [InsItem; 11] = [InsItem::Play, InsItem::Rename, InsItem::SaveOne, InsItem::SaveAll, InsItem::Edit, InsItem::Program, InsItem::Replace, InsItem::LoadFile, InsItem::FromSynth, InsItem::SaveWav, InsItem::Clear];
 
     pub fn label(self) -> String {
         match self {
@@ -31,6 +32,7 @@ impl InsItem {
             InsItem::SaveOne => tr("Save to the sample library\u{2026}"),
             InsItem::SaveAll => tr("Save all instruments to the library"),
             InsItem::Edit => tr("Edit in the sound editor"),
+            InsItem::Program => tr("Program\u{2026}"),
             InsItem::Replace => tr("Replace from the library\u{2026}"),
             InsItem::LoadFile => tr("Load a sample from a file\u{2026}"),
             InsItem::FromSynth => tr("From the synthesizer\u{2026}"),
@@ -42,7 +44,7 @@ impl InsItem {
 
     /// Whether it needs a sample in the slot (Rename, Save all, Replace and Load work on an empty one).
     pub fn needs_sample(self) -> bool {
-        matches!(self, InsItem::Play | InsItem::SaveOne | InsItem::Edit | InsItem::SaveWav | InsItem::Clear)
+        matches!(self, InsItem::Play | InsItem::SaveOne | InsItem::Edit | InsItem::Program | InsItem::SaveWav | InsItem::Clear)
     }
 }
 
@@ -74,7 +76,9 @@ impl TrackerTab {
     /// The items of the slot's menu, each with whether it can be used.
     pub fn ins_menu_items(&self, n: usize) -> Vec<(InsItem, String, bool)> {
         let has = self.slot_has_sample(n);
-        InsItem::ALL.iter().map(|&i| (i, i.label(), has || !i.needs_sample())).collect()
+        // Programs are only for the AAA Amiga's songs.
+        let aaa = self.editor.module.aaa.is_some();
+        InsItem::ALL.iter().filter(|&&i| aaa || i != InsItem::Program).map(|&i| (i, i.label(), has || !i.needs_sample())).collect()
     }
 
     /// The note that plays a slot at its own pitch: the middle key (ProTracker's C-2, FastTracker's C-4).
@@ -103,6 +107,7 @@ impl TrackerTab {
             InsItem::SaveOne => self.acts.push(Act::Sound(SoundCmd::TrackerToLibrary)),
             InsItem::SaveAll => self.acts.push(Act::Sound(SoundCmd::TrackerAllToLibrary)),
             InsItem::Edit => self.acts.push(Act::Sound(SoundCmd::TrackerEdit)),
+            InsItem::Program => self.acts.push(Act::Program),
             InsItem::Replace => self.acts.push(Act::Sound(SoundCmd::TrackerFromLibrary)),
             InsItem::LoadFile => self.acts.push(Act::LoadSample),
             InsItem::FromSynth => self.acts.push(Act::FromSynth),

@@ -222,7 +222,7 @@ impl Source for ModuleSource {
     }
 }
 
-/// A chip tune (SID, YM, VGM, VGZ or AY), played by `chiptune`.
+/// A chip tune (SID, YM, VGM, VGZ, AY or TFMX), played by `chiptune`.
 struct ChipSource {
     player: crate::chiptune::Player,
     title: String,
@@ -276,7 +276,7 @@ pub fn open_file(path: &Path, rate: u32, at: Option<&Place>) -> Result<Box<dyn S
         let bytes = std::fs::read(path).map_err(|e| crate::i18n::tf!("The file couldn't be read ({e})."))?;
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         crate::chiptune::use_kept_songlengths();
-        let file = crate::chiptune::open(&bytes, &name)?;
+        let file = crate::chiptune::open(&crate::chiptune::with_its_samples(Some(path), bytes), &name)?;
         let song = file.info.start;
         let mut player = file.player(song, rate, Default::default())?;
         if let Some(at) = at.filter(|a| a.seconds > 0.5) {

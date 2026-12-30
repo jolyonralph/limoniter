@@ -6,6 +6,8 @@
 
 #[path = "notes.rs"]
 pub mod notes;
+#[path = "aaa_ticks.rs"]
+pub mod ticks;
 
 use super::{Cell, Format, Fx, Loop, NOTE_CUT, NOTE_FADE, NOTE_OFF, NewNote, Sample, Song, Vol};
 use std::sync::Arc;
@@ -88,6 +90,17 @@ pub(super) struct Voice {
     /// What the envelopes made of its volume and its pan at the last tick.
     pub(super) share: f32,
     pub(super) aside: f32,
+    /// On an AAA Amiga, whose channels are on a side or not and nothing between: whether its track's are left and right.
+    pub(super) chip_sides: Option<[bool; 2]>,
+    /// How far a synth sound's programs have got.
+    pub(super) synth: Option<Box<super::med_synth::State>>,
+    /// The note it was struck with, how far its instrument's program has got (`program`), the part of the sample that
+    /// goes round and the one that's to when that comes to its end, and whether the program struck it in this tick.
+    pub(super) note: u8,
+    pub(super) steps: Option<Box<super::program::State>>,
+    pub(super) part: Option<(usize, usize)>,
+    pub(super) next: Option<(usize, usize)>,
+    pub(super) begun: bool,
 }
 
 impl Voice {
@@ -98,12 +111,13 @@ impl Voice {
             self.on = false;
             return;
         }
-        let (loop_kind, start, end) = match sample.sustain {
-            Some((s, e, kind)) if !self.released => (kind, s, e),
+        let (mut loop_kind, mut start, mut end) = match (self.part, sample.sustain) {
+            (Some((s, e)), _) => (Loop::Forward, s, e.min(data.len())),
+            (None, Some((s, e, kind))) if !self.released => (kind, s, e),
             _ => (sample.loop_kind, sample.loop_start, sample.loop_end),
         };
-        let looping = loop_kind != Loop::None && end > start;
-        let length = if looping { end } else { data.len() };
+        let mut looping = loop_kind != Loop::None && end > start;
+        let mut length = if looping { end } else { data.len() };
         let step = self.rate / rate;
         for i in 0..frames {
             let at = self.position as usize;
@@ -141,6 +155,19 @@ impl Voice {
                 self.ramp -= 1;
             }
             put(i, value, self.left, self.right);
+            // Its program has given it another part to go round, which it does when what it's in comes to an end.
+            if let Some((s, e)) = self.next
+                && e > s
+                && e <= data.len()
+            {
+                let past = if self.backwards { start as f64 - (self.position - step) } else if loop_kind == Loop::PingPong { -1.0 } else { self.position + step - length as f64 };
+                if past >= 0.0 {
+                    (self.part, self.next, self.backwards) = (self.next, None, false);
+                    (loop_kind, start, end, looping, length) = (Loop::Forward, s, e, true, e);
+                    self.position = s as f64 + past % (e - s) as f64;
+                    continue;
+                }
+            }
             if self.backwards {
                 self.position -= step;
                 if self.position < start as f64 {
@@ -197,11 +224,17 @@ impl Voice {
         self.aim();
     }
 
+    /// Which sides it's on: its track's, unless its panning is well to one of them.
+    fn sides(&self) -> [bool; 2] {
+        let pan = self.pan + self.aside * (0.5 - (self.pan - 0.5).abs());
+        if pan < 0.25 { [true, false] } else if pan > 0.75 { [false, true] } else { self.chip_sides.unwrap_or([true; 2]) }
+    }
+
     /// Sets the level its sound goes to from its volume and pan, with the envelopes where they are.
     pub(super) fn aim(&mut self) {
         let level = self.volume * self.share;
         let pan = (self.pan + self.aside * (0.5 - (self.pan - 0.5).abs())).clamp(0.0, 1.0);
-        let (left, right) = if self.surround { (1.0, -1.0) } else { ((1.0 - pan).min(0.5) * 2.0, pan.min(0.5) * 2.0) };
+        let (left, right) = if self.chip_sides.is_some() { self.sides().map(|on| f32::from(u8::from(on))).into() } else if self.surround { (1.0, -1.0) } else { ((1.0 - pan).min(0.5) * 2.0, pan.min(0.5) * 2.0) };
         if self.vanishing {
             self.target_left = 0.0;
             self.target_right = 0.0;
@@ -307,7 +340,7 @@ pub struct Player {
     row: usize,
     tick: u32,
     speed: u32,
-    tempo: u32,
+    tempo: f64,
     global_volume: i32,
     pattern_delay: u32,
     fine_delay: u32,
@@ -329,6 +362,8 @@ pub struct Player {
     /// Enhanced playback (see `enhance`): smoother samples, stereo brought in, a small room. None plays the song
     /// as the tracker did.
     enhance: Option<Box<super::enhance::Enhance>>,
+    /// The song's own echo: the last sound of both sides, as long as it's put off by, and where in it now is.
+    echo: Option<(Vec<[f32; 2]>, usize)>,
     /// Each channel's last stretch of sound, kept when `tapping` (for a display of it).
     taps: Vec<ChannelTap>,
     /// Whether the channels' taps are kept. Off until asked for, so playing for a file or the theme costs nothing.
@@ -409,7 +444,7 @@ impl Song {
         }
         let Some(i) = instrument.checked_sub(1).and_then(|i| self.instruments.get(i)) else { return (None, note) };
         match i.keymap.get(usize::from(note.max(1) - 1)) {
-            Some(&(mapped, sample)) if sample > 0 => (Some(usize::from(sample) - 1), if self.format == Format::It { mapped } else { note }),
+            Some(&(mapped, sample)) if sample > 0 => (Some(usize::from(sample) - 1), if matches!(self.format, Format::It | Format::Med) { mapped } else { note }),
             _ => (None, note),
         }
     }
@@ -417,7 +452,11 @@ impl Song {
     /// How loud each voice is mixed: at the same level however many channels there are, as libopenmpt mixes them. A
     /// busy song is kept from clipping by the limiter rather than turned down.
     pub(super) fn gain(&self) -> f32 {
-        if self.format == Format::Mod && self.channels == 4 { 0.34 } else { 0.28 }
+        match &self.aaa {
+            // A channel at full volume is half of what a side can have, before all of it's divided.
+            Some(setup) => 0.5 / f32::from(1u8 << setup.divide),
+            None => self.loudness * if self.format == Format::Mod && self.channels == 4 { 0.34 } else { 0.28 },
+        }
     }
 }
 
@@ -425,8 +464,8 @@ impl Song {
 const TICK_SECONDS: f64 = 2.5;
 
 /// How many samples one of a song's ticks lasts.
-pub(super) fn tick_samples(rate: f64, tempo: u32) -> usize {
-    (rate * TICK_SECONDS / f64::from(tempo)).round().max(1.0) as usize
+pub(super) fn tick_samples(rate: f64, tempo: f64) -> usize {
+    (rate * TICK_SECONDS / tempo).round().max(1.0) as usize
 }
 
 impl Player {
@@ -443,7 +482,7 @@ impl Player {
             row: 0,
             tick: 0,
             speed: u32::from(song.speed.max(1)),
-            tempo: u32::from(song.tempo.max(32)),
+            tempo: song.tempo_16ths.map_or_else(|| f64::from(song.tempo.max(32)), |t| f64::from(t) / 16.0),
             global_volume: i32::from(song.global_volume),
             pattern_delay: 0,
             fine_delay: 0,
@@ -457,6 +496,7 @@ impl Player {
             time: 0.0,
             silenced: vec![false; song.channels],
             enhance: None,
+            echo: song.echo.map(|echo| (vec![[0.0; 2]; (f64::from(rate.max(1000)) * f64::from(echo.milliseconds) / 1000.0).round().max(1.0) as usize], 0)),
             taps: vec![ChannelTap { ring: vec![0.0; TAP_LEN], head: 0 }; song.channels],
             tapping: false,
             begun: std::collections::VecDeque::with_capacity(ROWS_KEPT),
@@ -497,7 +537,7 @@ impl Player {
     pub fn seek(&mut self, seconds: f64) -> bool {
         while self.time < seconds && !self.ended {
             self.process_tick();
-            self.time += TICK_SECONDS / f64::from(self.tempo);
+            self.time += TICK_SECONDS / self.tempo;
         }
         for voice in &mut self.voices {
             voice.ramp = 0;
@@ -517,7 +557,7 @@ impl Player {
             }
             ticks += 1;
             self.process_tick();
-            self.time += TICK_SECONDS / f64::from(self.tempo);
+            self.time += TICK_SECONDS / self.tempo;
         }
         for voice in &mut self.voices {
             voice.ramp = 0;
@@ -533,7 +573,7 @@ impl Player {
         let mut player = Player::new(song.clone(), 8000);
         while !player.ended && player.time < LONGEST_SONG {
             player.process_tick();
-            player.time += TICK_SECONDS / f64::from(player.tempo);
+            player.time += TICK_SECONDS / player.tempo;
         }
         player.ended.then_some(player.time)
     }
@@ -594,6 +634,20 @@ impl Player {
         if tapping {
             for tap in &mut self.taps {
                 tap.head = (tap.head + frames) % TAP_LEN;
+            }
+        }
+        if let (Some(echo), Some((kept, at))) = (song.echo, &mut self.echo) {
+            let share = 0.5f32.powi(echo.halvings.into());
+            // Room is made for what the echoes add up to.
+            let level = 1.0 / (1.0 + share / (1.0 - share * share).sqrt());
+            for frame in out.as_chunks_mut::<2>().0 {
+                let [left, right] = kept[*at];
+                let (left, right) = if echo.crossed { (right, left) } else { (left, right) };
+                frame[0] += left * share;
+                frame[1] += right * share;
+                kept[*at] = *frame;
+                *frame = frame.map(|v| v * level);
+                *at = (*at + 1) % kept.len();
             }
         }
         if let Some(enhance) = &mut self.enhance {
@@ -734,7 +788,7 @@ impl Player {
 
     /// How long this row lasts, as things stand.
     fn row_seconds(&self) -> f64 {
-        f64::from(self.speed * (1 + self.pattern_delay) + self.fine_delay) * TICK_SECONDS / f64::from(self.tempo)
+        f64::from(self.speed * (1 + self.pattern_delay) + self.fine_delay) * TICK_SECONDS / self.tempo
     }
 
     /// The memory an effect uses: its own, or Scream Tracker's shared one.
@@ -761,7 +815,7 @@ impl Player {
         } else if self.song.amiga_limits {
             period.clamp(113.0 * 4.0, 856.0 * 4.0)
         } else {
-            period.clamp(16.0, 65_535.0 * 4.0)
+            period.clamp(self.song.least_period, 65_535.0 * 4.0)
         }
     }
 
@@ -772,7 +826,7 @@ impl Player {
     fn start_cell(&mut self, c: usize) {
         let song = self.song.clone();
         let cell = self.channels[c].cell;
-        let porta = matches!(cell.fx, Fx::TonePorta(_) | Fx::TonePortaVolSlide(_)) || matches!(cell.vol, Vol::TonePorta(_));
+        let porta = matches!(cell.fx, Fx::TonePorta(_) | Fx::TonePortaVolSlide(_) | Fx::SetPitch) || matches!(cell.vol, Vol::TonePorta(_));
         let has_note = (1..=120).contains(&cell.note);
         // The instrument: its sample's volume and panning, and a note to come.
         if cell.instrument > 0 {
@@ -817,6 +871,9 @@ impl Player {
                 let playing = self.channels[c].voice.is_some_and(|v| self.voices[v].on);
                 if porta && playing {
                     self.channels[c].target = period;
+                    if cell.fx == Fx::SetPitch {
+                        self.channels[c].period = period;
+                    }
                 } else {
                     let channel = &mut self.channels[c];
                     channel.note = played;
@@ -836,6 +893,7 @@ impl Player {
                             let o = self.remember(c, slot::OFFSET, o);
                             usize::from(o) * 256 + usize::from(self.channels[c].high_offset) * 65536
                         }
+                        Fx::OffsetPart(part) => song.samples[sample].data.len() * usize::from(part) / 256,
                         _ => 0,
                     };
                     self.trigger(c, sample, offset);
@@ -890,9 +948,11 @@ impl Player {
             position: if offset < length { offset as f64 } else if song.format == Format::It || song.samples[sample].loop_kind != Loop::None { 0.0 } else { length as f64 },
             on: offset < length || song.format == Format::It,
             fade: 1.0,
+            note: self.channels[c].note,
+            synth: instrument.and_then(|i| song.instruments.get(i)).and_then(|i| i.synth.as_ref()).map(|s| Box::new(super::med_synth::State::new(s))),
             ..Voice::default()
         };
-        let slot = match self.voices.iter().position(|v| !v.on) {
+        let slot = match self.voices.iter().position(|v| !v.on && !v.waits(&song)) {
             Some(free) => {
                 self.voices[free] = voice;
                 free
@@ -942,6 +1002,10 @@ impl Player {
         let envelope_on = self.voices[v].instrument.and_then(|i| song.instruments.get(i)).is_some_and(|i| i.volume.on);
         let voice = &mut self.voices[v];
         voice.released = true;
+        // Its instrument's program says what becomes of it.
+        if !envelope_on && voice.instrument.and_then(|i| song.instruments.get(i)).is_some_and(|i| super::program::hears_letting_go(&i.program)) {
+            return;
+        }
         match song.format {
             Format::Xm if !envelope_on => self.channels[c].volume = 0,
             Format::Xm => voice.fading = true,
@@ -1096,7 +1160,8 @@ impl Player {
         let it = self.song.format == Format::It;
         match cell.fx {
             Fx::Speed(s) if s > 0 => self.speed = u32::from(s),
-            Fx::Tempo(t) => self.tempo = u32::from(t.max(32)),
+            Fx::Tempo(t) => self.tempo = f64::from(t.max(32)),
+            Fx::Bpm(t) => self.tempo = f64::from(t.max(16)) / 16.0,
             Fx::TempoSlide(t) => {
                 let t = self.remember(c, slot::TEMPO, t);
                 self.channels[c].memory[slot::TEMPO] = t;
@@ -1148,7 +1213,7 @@ impl Player {
                 let p = self.remember(c, slot::TONE, p);
                 self.channels[c].porta_speed = p;
             }
-            Fx::Vibrato(p) | Fx::FineVibrato(p) => {
+            Fx::Vibrato(p) | Fx::FineVibrato(p) | Fx::DeepVibrato(p) => {
                 let p = self.remember(c, slot::VIBRATO, p);
                 self.set_vibrato(c, p);
                 // Impulse Tracker's vibrato moves on the first tick too.
@@ -1240,7 +1305,26 @@ impl Player {
                 self.remember(c, slot::PAN_SLIDE, p);
             }
             Fx::NoteCut(0) => self.cut(c),
+            Fx::SynthJump(to) => {
+                if let Some(state) = self.channels[c].voice.and_then(|v| self.voices[v].synth.as_mut()) {
+                    state.jump(to);
+                }
+            }
             _ => {}
+        }
+        // OctaMED's slides move on the first tick too, unless the song asks for the others' way.
+        if self.song.format == Format::Med && self.song.fast_slides {
+            match cell.fx {
+                Fx::PortaUp(p) => self.slide_period(c, -f64::from(p) * 4.0),
+                Fx::PortaDown(p) => self.slide_period(c, f64::from(p) * 4.0),
+                Fx::TonePorta(_) => self.tone_porta(c),
+                Fx::VolSlide(p) | Fx::VibratoVolSlide(p) => self.mod_volume_slide(c, p),
+                Fx::TonePortaVolSlide(p) => {
+                    self.tone_porta(c);
+                    self.mod_volume_slide(c, p);
+                }
+                _ => {}
+            }
         }
     }
 
@@ -1291,6 +1375,7 @@ impl Player {
             Fx::TonePorta(_) => self.tone_porta(c),
             Fx::Vibrato(_) => self.vibrato(c, 5),
             Fx::FineVibrato(_) => self.vibrato(c, 7),
+            Fx::DeepVibrato(_) => self.vibrato(c, 4),
             Fx::TonePortaVolSlide(p) => {
                 self.tone_porta(c);
                 if st { self.st_volume_slide(c, p, false) } else { self.mod_volume_slide(c, p) }
@@ -1302,6 +1387,11 @@ impl Player {
             Fx::Tremolo(_) => self.tremolo(c),
             Fx::VolSlide(p) => self.mod_volume_slide(c, p),
             Fx::StVolSlide(p) => self.st_volume_slide(c, p, false),
+            Fx::Again(ticks) => {
+                if tick < 8 && ticks >> tick & 1 != 0 {
+                    self.retrigger(c);
+                }
+            }
             Fx::Retrig(x) => {
                 if x > 0 && tick.is_multiple_of(u32::from(x)) {
                     self.retrigger(c);
@@ -1373,8 +1463,8 @@ impl Player {
             }
             Fx::TempoSlide(_) => {
                 let t = self.channels[c].memory[slot::TEMPO];
-                let tempo = self.tempo as i32 + if t >> 4 == 1 { i32::from(t & 15) } else { -i32::from(t & 15) };
-                self.tempo = tempo.clamp(32, 255) as u32;
+                let tempo = self.tempo + if t >> 4 == 1 { f64::from(t & 15) } else { -f64::from(t & 15) };
+                self.tempo = tempo.clamp(32.0, 255.0);
             }
             _ => {}
         }
@@ -1390,20 +1480,42 @@ impl Player {
                 self.channels[c].voice = None;
                 continue;
             }
-            let period = channel.period + channel.vibrato_now;
+            // A synth sound's programs run first: they choose its waveform, and what's added to its pitch.
+            let synth = self.voices[v].instrument.and_then(|i| song.instruments.get(i)).and_then(|i| i.synth.as_ref());
+            let voice = &mut self.voices[v];
+            let made = synth.zip(voice.synth.as_mut()).map(|(synth, state)| {
+                state.tick(synth, |wave, at| if wave < synth.count { song.samples.get(synth.first + wave).and_then(|s| s.data.get(at)).map_or(0, |v| (v >> 8) as i8) } else { 0 })
+            });
+            if let Some((synth, made)) = synth.zip(made)
+                && made.wave < synth.count
+                && voice.sample != synth.first + made.wave
+                && let Some(sample) = song.samples.get(synth.first + made.wave).filter(|s| !s.data.is_empty())
+            {
+                voice.sample = synth.first + made.wave;
+                voice.position %= sample.data.len() as f64;
+            }
+            let period = channel.period + channel.vibrato_now + made.map_or(0.0, |m| m.period);
             let mut rate = self.period_rate(period, channel.sample);
+            let run = self.voices[v].run(&song, channel.sample);
+            rate *= run.map_or(1.0, |now| now.faster);
             if channel.arpeggio_now != 0.0 {
                 rate *= 2f64.powf(channel.arpeggio_now / 12.0);
+            }
+            if let Some(made) = made {
+                rate *= 2f64.powf(made.semitones / 12.0);
             }
             let sample = song.samples.get(channel.sample);
             let volume = if channel.tremor_off { 0 } else { (channel.volume + channel.tremolo_now).clamp(0, 64) };
             let sample_global = sample.map_or(64.0, |s| f32::from(s.global_volume)) / 64.0;
             let silenced = channel.muted || self.silenced.get(c).copied().unwrap_or(false);
-            let loudness = if silenced { 0.0 } else { volume as f32 / 64.0 * channel.channel_volume as f32 / 64.0 * sample_global };
+            let loudness = if silenced { 0.0 } else { volume as f32 / 64.0 * channel.channel_volume as f32 / 64.0 * sample_global * made.map_or(1.0, |m| m.level) * run.map_or(1.0, |now| now.level) };
             let pan = channel.pan as f32 / 255.0;
             let surround = channel.surround;
+            let track = song.aaa.as_ref().and_then(|setup| setup.tracks.get(c));
+            let loudness = loudness * track.map_or(1.0, |track| f32::from(track.volume) / 64.0);
             let voice = &mut self.voices[v];
             voice.surround = surround;
+            voice.chip_sides = track.map(|track| [track.left, track.right]);
             voice.rate = rate;
             voice.volume = loudness;
             voice.pan = pan;

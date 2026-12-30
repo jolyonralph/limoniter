@@ -48,7 +48,7 @@ pub fn sham_bytes(page: &Page) -> Result<Vec<u8>, String> {
     let interlaced = height >= 400;
     let per = if interlaced { 2 } else { 1 };
     let mut palettes: Vec<Vec<Rgb>> = Vec::new();
-    let mut values = vec![0u8; width * height];
+    let mut values = vec![0u16; width * height];
     for first in (0..height).step_by(per) {
         let last = (first + per).min(height);
         let pixels: Vec<[f32; 3]> = rgb[first * width..last * width].iter().map(|c| c.map(f32::from)).collect();
@@ -67,7 +67,7 @@ pub fn sham_bytes(page: &Page) -> Result<Vec<u8>, String> {
         camg |= CAMG_LACE;
     }
     let aspect = if page.aspect >= 1.0 { ((10.0 * page.aspect).round().min(255.0) as u8, 10) } else { (10, (10.0 / page.aspect.max(0.04)).round().min(255.0) as u8) };
-    let mut file = Ilbm::indexed(width, height, 6, &palettes[0], values, camg, aspect, true);
+    let mut file = Ilbm::indexed(width, height, 6, &palettes[0], values.iter().map(|&v| v as u8).collect(), camg, aspect, true);
     let at = file.items.iter().position(|i| matches!(i, Item::Body)).unwrap_or(file.items.len());
     file.items.insert(at, Item::Raw(Chunk { id: *b"SHAM", data: chunk_data(&palettes) }));
     Ok(file.write())

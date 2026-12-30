@@ -89,6 +89,9 @@ pub enum Pixels {
     Indexed(Vec<u8>),
     /// Deep ILBMs' colours.
     Deep(Vec<Rgb>),
+    /// AAA's HAM10, `control << 8 | data` a pixel. Its ten planes are in HAM8's order: the data's, then the two that
+    /// say what to do.
+    Ham10(Vec<u16>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -405,7 +408,7 @@ impl Ilbm {
         if width * height > MOST_PIXELS {
             return Err(crate::i18n::tf!("This picture says it's {}\u{D7}{}, larger than any real one.", width, height));
         }
-        if !self.chunky && !matches!(planes, 1..=8 | 24 | 32) {
+        if !self.chunky && !matches!(planes, 1..=8 | 24 | 32) && !(planes == 10 && self.is_ham()) {
             return Err(crate::i18n::tf!("This picture has {planes} bit planes, which isn't a kind Limoniter can show."));
         }
         if self.chunky && planes != 8 {
@@ -428,8 +431,9 @@ impl Ilbm {
             other => return Err(crate::i18n::tf!("This picture is packed in a way (compression {other}) Limoniter doesn't know.")),
         };
         self.short = short;
-        let deep = planes >= 24;
-        let mut values = if deep { Vec::new() } else { vec![0u8; width * height] };
+        let (deep, ten) = (planes >= 24, planes == 10);
+        let mut wide = if ten { vec![0u16; width * height] } else { Vec::new() };
+        let mut values = if deep || ten { Vec::new() } else { vec![0u8; width * height] };
         let mut colours = if deep { vec![[0u8; 3]; width * height] } else { Vec::new() };
         let mut mask = if has_mask { vec![0u8; width * height] } else { Vec::new() };
         let mut indices = vec![0u32; width];
@@ -460,13 +464,21 @@ impl Ilbm {
                 if deep {
                     // Deep ILBMs: eight planes each of red, green and blue, low bits first.
                     colours[y * width + x] = [value as u8, (value >> 8) as u8, (value >> 16) as u8];
+                } else if ten {
+                    wide[y * width + x] = value as u16;
                 } else {
                     values[y * width + x] = value as u8;
                 }
             }
         }
         self.mask = mask;
-        self.pixels = Some(if deep { Pixels::Deep(colours) } else { Pixels::Indexed(values) });
+        self.pixels = Some(if deep {
+            Pixels::Deep(colours)
+        } else if ten {
+            Pixels::Ham10(wide)
+        } else {
+            Pixels::Indexed(values)
+        });
         Ok(())
     }
 
@@ -480,7 +492,7 @@ impl Ilbm {
 
     /// Whether it is a hold-and-modify picture, which CAMG says and the planes allow.
     pub fn is_ham(&self) -> bool {
-        self.camg.unwrap_or(0) & CAMG_HAM != 0 && !self.chunky && matches!(self.header.planes, 5..=8)
+        self.camg.unwrap_or(0) & CAMG_HAM != 0 && !self.chunky && matches!(self.header.planes, 5..=8 | 10)
     }
 
     pub fn is_ehb(&self) -> bool {
@@ -515,6 +527,7 @@ impl Ilbm {
     pub fn colours(&self) -> Option<Vec<Rgb>> {
         Some(match self.pixels.as_ref()? {
             Pixels::Deep(c) => c.clone(),
+            Pixels::Ham10(values) => super::ham_encode::decode(values, self.width(), &self.palette(), 8),
             Pixels::Indexed(values) => {
                 let mut out = vec![[0u8; 3]; values.len()];
                 let width = self.width();
@@ -708,6 +721,7 @@ impl Ilbm {
                 out
             }
             Some(Pixels::Indexed(values)) => planar_body(width, height, planes, &self.mask, packed, |i| u32::from(values[i])),
+            Some(Pixels::Ham10(values)) => planar_body(width, height, planes, &self.mask, packed, |i| u32::from(values[i])),
             Some(Pixels::Deep(colours)) => planar_body(width, height, planes, &self.mask, packed, |i| {
                 let c = colours[i];
                 u32::from(c[0]) | u32::from(c[1]) << 8 | u32::from(c[2]) << 16
@@ -738,7 +752,7 @@ impl Ilbm {
     pub fn to_page(&self) -> Result<Page, String> {
         let pixels = self.pixels.as_ref().ok_or(crate::i18n::tr("This IFF picture has no pixels (no BODY chunk); it may hold a palette or settings alone."))?;
         let (width, height) = (self.width(), self.height());
-        let planes = usize::from(self.header.planes).min(8);
+        let planes = if let Pixels::Ham10(_) = pixels { 10 } else { usize::from(self.header.planes).min(8) };
         let all = self.palette();
         let ham = self.is_ham();
         let wanted = if ham { 1usize << (planes - 2) } else if self.is_ehb() { 32 } else { 1 << planes };
@@ -747,6 +761,7 @@ impl Ilbm {
         let depth = if base.iter().flatten().all(|v| v % 17 == 0) { 4 } else { 8 };
         let kind = match pixels {
             Pixels::Deep(_) => Kind::TrueColour,
+            Pixels::Ham10(_) => Kind::Ham10,
             // Sliced HAM has a palette a line, which a page can't hold: it is opened as the colours it shows.
             Pixels::Indexed(_) if self.sham_palettes().is_some() => Kind::TrueColour,
             Pixels::Indexed(_) if ham && planes == 6 => Kind::Ham6,
@@ -768,14 +783,17 @@ impl Ilbm {
         let layer = &mut page.layers[0];
         layer.surface = match (pixels, kind) {
             (Pixels::Deep(c), _) => Surface::Rgb(c.clone()),
+            (Pixels::Ham10(_), _) => Surface::Rgb(self.colours().unwrap_or_default()),
             (Pixels::Indexed(_), Kind::Ham6 | Kind::Ham8 | Kind::TrueColour) => Surface::Rgb(self.colours().unwrap_or_default()),
             (Pixels::Indexed(v), _) => Surface::Indexed(v.clone()),
         };
         layer.mask = if self.mask.len() == width * height { self.mask.clone() } else { vec![255; width * height] };
         // A HAM picture keeps the file's values, and its layer is what they show.
-        if let (Pixels::Indexed(v), Kind::Ham6 | Kind::Ham8) = (pixels, kind) {
-            page.ham_load_values(v.clone());
-        }
+        match (pixels, kind) {
+            (Pixels::Indexed(v), Kind::Ham6 | Kind::Ham8) => page.ham_load_values(super::page::wide(v)),
+            (Pixels::Ham10(v), _) => page.ham_load_values(v.clone()),
+            _ => false,
+        };
         Ok(page)
     }
 
@@ -799,9 +817,10 @@ impl Ilbm {
             Kind::Ham6 | Kind::Ham8 => {
                 let bits = if kind == Kind::Ham6 { 4 } else { 6 };
                 // The values the picture keeps, exactly; a picture without any is encoded from its colours.
-                let values = page.ham_values().unwrap_or_else(|| ham_encode(&flat.rgb, width, &page.palette.colours, bits));
+                let values = page.ham_values().map(|v| v.iter().map(|&v| v as u8).collect()).unwrap_or_else(|| ham_encode(&flat.rgb, width, &page.palette.colours, bits));
                 (Pixels::Indexed(values), bits as usize + 2, page.palette.colours.clone())
             }
+            Kind::Ham10 => (Pixels::Ham10(page.ham_values().unwrap_or_default()), 10, page.palette.colours.clone()),
             Kind::TrueColour => (Pixels::Deep(flat.rgb.clone()), 24, Vec::new()),
         };
         let chunky = template.is_some_and(|t| t.chunky) && planes == 8 && kind == Kind::Indexed;
@@ -852,7 +871,7 @@ impl Ilbm {
         camg &= !(CAMG_HAM | CAMG_EHB);
         match kind {
             Kind::HalfBright => camg |= CAMG_EHB,
-            Kind::Ham6 | Kind::Ham8 => camg |= CAMG_HAM,
+            Kind::Ham6 | Kind::Ham8 | Kind::Ham10 => camg |= CAMG_HAM,
             _ => {}
         }
 

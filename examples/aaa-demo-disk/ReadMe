@@ -1,0 +1,23 @@
+AAA Demo Disk, 30 December 2026
+
+What Commodore's AAA chips might have done, as Limoniter's built-in Amiga
+has them: chunky screens of up to 1024 x 768, 24-bit colour, HAM10, wide
+sprites, a copper that blits by itself, and a boing ball.
+
+It needs an AAA Amiga with Kickstart 3.3. In Limoniter, open the disk and
+press F9 (or Run on, Built-in Amiga) and choose "Amiga AAA" or "AAA Amiga
+5000". Limoniter adds Kickstart 3.3 to a Kickstart 3.1 of your own.
+
+The menu has every demo in it. Choose one and press Start; a click or a
+key ends it. The boing ball has the whole machine to itself, and the
+Amiga starts again after it. Mandelbrot's set can use the Amiga 5000's
+DSP3210.
+
+Tests   the menu, and all but two of the demos
+Boing   the boing ball
+Bench   OS Bench, which times the system's drawing
+
+Their sources come with Limoniter: src/starters/amiga_aaa_tests.s,
+amiga_aaa_boing.s and amiga_bench.s. Free to use, change and pass on: CC0.
+
+https://github.com/jolyonralph/limoniter

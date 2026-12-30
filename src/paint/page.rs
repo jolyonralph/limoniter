@@ -21,6 +21,7 @@ mod tiles;
 mod to_layer;
 mod whole;
 pub use cell_ops::{CellBlock, CellClip};
+pub(in crate::paint) use ham::wide;
 pub use ham::{HamState, ModeSnap};
 pub use mask::{GreyMask, MaskStart, MaskView};
 pub use tiles::{hardware_note, pens_of, own_colour_slots, shared_colour_slots, MOST_PIXELS as MOST_TILE_PIXELS, MapTool, TileMap, TileTurn, tile_format};
@@ -321,7 +322,7 @@ enum Edit {
     /// The cells' attributes (which colour is each cell's INK and which its PAPER).
     Attrs { before: Vec<Option<CellAttr>>, after: Vec<Option<CellAttr>> },
     /// Rows of a HAM picture's values, from this row on, whole rows each.
-    HamRows { y0: usize, before: Vec<u8>, after: Vec<u8> },
+    HamRows { y0: usize, before: Vec<u16>, after: Vec<u16> },
     /// A change between a HAM picture's colours and its values.
     HamMode { before: Box<ModeSnap>, after: Box<ModeSnap> },
     /// A change of the picture's size: everything before and after.
@@ -339,7 +340,7 @@ impl Edit {
             Edit::Insert { layer, .. } | Edit::Remove { layer, .. } => layer.bytes() + 128,
             Edit::Flash { before, after } => before.len() + after.len() + 32,
             Edit::Attrs { before, after } => (before.len() + after.len()) * 4 + 32,
-            Edit::HamRows { before, after, .. } => before.len() + after.len() + 32,
+            Edit::HamRows { before, after, .. } => (before.len() + after.len()) * 2 + 32,
             Edit::HamMode { before, after } => before.bytes() + after.bytes(),
             Edit::Whole { before, after } => before.bytes() + after.bytes(),
             Edit::Grey { before, after, .. } => before.as_ref().map_or(0, |g| g.grey.len()) + after.as_ref().map_or(0, |g| g.grey.len()) + 64,
@@ -474,6 +475,7 @@ impl Page {
         let ham = match format.kind {
             format::Kind::Ham6 => Some(HamState::new(width * height, 4)),
             format::Kind::Ham8 => Some(HamState::new(width * height, 6)),
+            format::Kind::Ham10 => Some(HamState::new(width * height, 8)),
             _ => None,
         };
         if ham.is_some()

@@ -1,0 +1,36 @@
+%YAML 1.2
+---
+# Written for Limoniter from AT&T's DSP3210 Information Manual, whose assembler's source looks like C: *r3++ = a0 = a1 +
+# *r1++ * *r2++, with ; between statements and C's comments. The directives are Limoniter's.
+name: Assembly DSP3210 (AT&T)
+file_extensions: [dsp]
+scope: source.assembly.dsp3210
+contexts:
+  main:
+    - match: '//.*$'
+      scope: comment.line.double-slash.dsp3210
+    - match: '/\*'
+      scope: comment.block.dsp3210
+      push:
+        - meta_scope: comment.block.dsp3210
+        - match: '\*/'
+          pop: true
+    - match: '"[^"\n]*"?'
+      scope: string.quoted.double.dsp3210
+    - match: '(?:^\s*|(?<=;)\s*)([A-Za-z_][\w.]*)(:)'
+      captures:
+        1: entity.name.label.dsp3210
+    - match: '(?<![\w.])\.(?:org|word|half|byte|float|space|align|include|incbin|late)(?![\w.])'
+      scope: keyword.control.directive.dsp3210
+    - match: '(?<![\w.])(?:goto|pcgoto|call|pccall|return|ireturn|if|do|dolock|doblock|waiti|sftrst)(?![\w.])'
+      scope: keyword.control.branch.dsp3210
+    - match: '(?<![\w.])(?:nop|ic|oc|float16|int16|float32|int32|round|ifalt|ifaeq|ifagt|ieee|dsp|seed|lo|hi)(?![\w.:])'
+      scope: support.function.instruction.dsp3210
+    - match: '\((?:byte|char|ushort24|ushort|short|hbyte|long)\)'
+      scope: storage.type.dsp3210
+    - match: '(?<![\w.])(?:r1[0-9]|r2[0-2]|r[0-9]|a[0-3]|pc|sp|evtp|pcsh|ps|emr|spc|pcw|dauc|ctr|ior(?:0|8|10|12|14|15))(?![\w.])'
+      scope: variable.language.register.dsp3210
+    - match: '(?<![\w.])(?:0[xX][0-9a-fA-F]+|\d+(?:\.\d*)?(?:[eE][+-]?\d+)?)(?![\w.])'
+      scope: constant.numeric.dsp3210
+    - match: '<<<|>>>|<<\||\$>>|<<|>>|>=|&~|[+\-*/&|^#=]'
+      scope: keyword.operator.dsp3210

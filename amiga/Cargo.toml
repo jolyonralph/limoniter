@@ -1,0 +1,13 @@
+[package]
+name = "limoniter-amiga"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "The Amiga's custom chips, each a clocked block with pins, to run in Limoniter and to be rewritten for an FPGA."
+
+[dependencies]
+limoniter-kept = { path = "../kept" }
+limoniter-m68000 = { path = "../m68000" }
+limoniter-m68030 = { path = "../m68030" }
+limoniter-dsp3210 = { path = "../dsp3210" }

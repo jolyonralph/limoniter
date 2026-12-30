@@ -37,7 +37,12 @@ pub const MOST_DISKS: usize = 2;
 pub const STALE_SECONDS: u64 = 20;
 
 /// The kinds of machine that can be saved, as the description names them.
-pub const KINDS: [(&str, &str); 2] = [("pc", "PC (DOS)"), ("amiga", "Amiga")];
+pub const KINDS: [(&str, &str); 3] = [("pc", "PC (DOS)"), ("amiga", "Amiga"), ("mac", "Macintosh")];
+
+/// A kind as it's named here, for what a description says.
+pub fn known_kind(kind: &str) -> &'static str {
+    KINDS.iter().map(|(k, _)| *k).find(|k| *k == kind).unwrap_or("amiga")
+}
 
 /// What a kind of machine is called.
 pub fn kind_name(kind: &str) -> String {
@@ -49,6 +54,7 @@ pub fn kind_of(machine: crate::running::Machine) -> Option<&'static str> {
     match machine {
         crate::running::Machine::Pc => Some("pc"),
         crate::running::Machine::Amiga => Some("amiga"),
+        crate::running::Machine::Mac => Some("mac"),
         _ => None,
     }
 }
@@ -195,6 +201,25 @@ pub fn now() -> u64 {
 /// The folder holding every saved machine, which is where they are listed from.
 pub struct Store {
     root: PathBuf,
+}
+
+impl Saved {
+    /// The store it's in.
+    fn store(&self) -> Option<Store> {
+        self.folder.parent().map(|root| Store::at(root.to_path_buf()))
+    }
+
+    /// It as its description now says, which another part of the window may have changed.
+    pub fn now(&self) -> Saved {
+        self.store().and_then(|store| store.get(&self.name).ok()).unwrap_or_else(|| self.clone())
+    }
+
+    /// Marks it as used now.
+    pub fn touch(&self) {
+        if let Some(store) = self.store() {
+            store.touch(&self.name);
+        }
+    }
 }
 
 impl Store {

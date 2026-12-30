@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>11. Sound · The AAA Programming Manual</title>
+  <meta name="description" content="Mary has eight channels where Paula had four.">
+  <link rel="canonical" href="https://limoniter.com/aaa-manual/11-sound.html">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://limoniter.com/aaa-manual/11-sound.html">
+  <meta property="og:site_name" content="Limoniter">
+  <meta property="og:title" content="11. Sound · The AAA Programming Manual">
+  <meta property="og:description" content="Mary has eight channels where Paula had four.">
+  <meta property="og:image" content="https://limoniter.com/images/social.png">
+  <link rel="icon" type="image/png" href="../images/icon.png">
+  <link rel="stylesheet" href="../css/style.css">
+  <script src="../js/main.js" defer></script>
+</head>
+<body>
+  <!-- Made from data/aaa-manual/11-sound.md by tools/make-howtocode.py. Change that file, not this one. -->
+  <a class="skip" href="#main">Skip to the content</a>
+
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="../index.html">
+        <img src="../images/icon.png" alt="" width="32" height="32">
+        <span>Limoniter</span>
+      </a>
+      <button class="menu-button" aria-expanded="false" aria-controls="nav">Menu</button>
+      <nav id="nav" class="nav">
+        <a href="../index.html#ide">IDE</a>
+        <a href="../index.html#features">Everyday work</a>
+        <a href="../index.html#retro">Older computers</a>
+        <a href="../index.html#machines">Machines</a>
+        <a href="../index.html#send">Send to device</a>
+        <a href="../index.html#screens">Screenshots</a>
+        <a href="../index.html#get">Download</a>
+        <a href="../whats-new.html">What's new</a>
+        <a href="index.html">Guide</a>
+        <a href="https://github.com/jolyonralph/limoniter" class="nav-github">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="section article guide">
+    <div class="wrap guide-layout">
+      <nav class="guide-pages" aria-label="The guide">
+        <p class="guide-pages-title">The AAA Programming Manual</p>
+        <ol>
+<li><a href="index.html">The AAA Programming Manual</a></li>
+<li><a href="01-introduction.html">1. Introduction</a></li>
+<li><a href="02-the-machine.html">2. The machine</a></li>
+<li><a href="03-a-first-program.html">3. A first program, with the system</a></li>
+<li><a href="04-drawing-and-pixels.html">4. Drawing and pixels</a></li>
+<li><a href="05-programs-for-every-amiga.html">5. Programs for every Amiga</a></li>
+<li><a href="06-taking-the-hardware.html">6. Taking the hardware</a></li>
+<li><a href="07-the-display.html">7. The display</a></li>
+<li><a href="08-the-copper.html">8. The copper</a></li>
+<li><a href="09-the-blitter.html">9. The blitter</a></li>
+<li><a href="10-sprites-and-the-overlay.html">10. Sprites and the overlay</a></li>
+<li><a href="11-sound.html" aria-current="page">11. Sound</a></li>
+<li><a href="12-genlock.html">12. Genlock</a></li>
+<li><a href="13-discs-and-disks.html">13. Discs and disks</a></li>
+<li><a href="14-the-dsp.html">14. The DSP3210</a></li>
+<li><a href="15-speed-and-timing.html">15. Speed and timing</a></li>
+<li><a href="16-converting-aa-games-and-demos.html">16. Converting AA games and demos</a></li>
+<li><a href="17-registers.html">17. Index of registers</a></li>
+<li><a href="18-calls.html">18. Index of calls</a></li>
+<li><a href="19-what-isnt-certain.html">19. What isn&#x27;t certain</a></li>
+        </ol>
+      </nav>
+      <div class="guide-page">
+        <p class="back"><a href="../index.html">‹ Limoniter</a></p>
+        <h1>11. Sound</h1>
+        <div class="article-lead">
+<p>Mary has eight channels where Paula had four. Each can play samples of 8 or 16 bits, to either side or both, with volumes of 2,047 steps.</p>
+<p>The first four are at Paula's old addresses too. Used there they are Paula's: 8 bits, 64 volumes, left, right, right, left. Old players play.</p>
+        </div>
+<nav class="contents" aria-label="On this page">
+<ul>
+<li><a href="#a-channel">A channel</a></li>
+<li><a href="#volume">Volume</a></li>
+<li><a href="#periods">Periods</a></li>
+<li><a href="#starting-and-stopping">Starting and stopping</a></li>
+<li><a href="#an-example">An example</a></li>
+<li><a href="#all-eight-at-once">All eight at once</a></li>
+<li><a href="#songs">Songs</a></li>
+<li><a href="#interrupts">Interrupts</a></li>
+<li><a href="#a-cd-s-sound">A CD's sound</a></li>
+</ul>
+</nav>
+<h2 id="a-channel">A channel</h2>
+<p>Channels 0 to 3 begin at <code>AUD0LCX</code> (<code>$DFF2A0</code>), and 4 to 7 at <code>AUD4LCX</code> (<code>$DFF4A0</code>), 24 bytes to each:</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Offset</th>
+<th scope="col"></th>
+<th scope="col"></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">0</th>
+<td><code>LCX</code></td>
+<td>the address</td>
+</tr>
+<tr>
+<th scope="row">4</th>
+<td><code>LENX</code></td>
+<td>its length, <strong>in words</strong>, whatever the samples are</td>
+</tr>
+<tr>
+<th scope="row">8</th>
+<td><code>PERX</code></td>
+<td>the period, in the <strong>upper half</strong></td>
+</tr>
+<tr>
+<th scope="row">12</th>
+<td><code>VOLX</code></td>
+<td>the volume: 12 bits with a sign, at the <strong>very top</strong></td>
+</tr>
+<tr>
+<th scope="row">16</th>
+<td><code>DATX</code></td>
+<td>data, which the DMA writes</td>
+</tr>
+<tr>
+<th scope="row">20</th>
+<td><code>CTL</code></td>
+<td>see below</td>
+</tr>
+</tbody></table></div>
+<p><code>CTL</code>:</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Bit</th>
+<th scope="col"></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">7</th>
+<td>turbo: the volume's lowest six bits are left out</td>
+</tr>
+<tr>
+<th scope="row">6</th>
+<td>stop at the end, and don't go round</td>
+</tr>
+<tr>
+<th scope="row">5</th>
+<td>the period's in 64ths</td>
+</tr>
+<tr>
+<th scope="row">4</th>
+<td>samples of 16 bits</td>
+</tr>
+<tr>
+<th scope="row">3, 2</th>
+<td>this channel changes the next one's period, or volume, and isn't heard</td>
+</tr>
+<tr>
+<th scope="row">1, 0</th>
+<td>to the left, to the right</td>
+</tr>
+</tbody></table></div>
+<p><strong>A channel with neither 1 nor 0 can't be heard.</strong> If it's silent, look there first.</p>
+<h2 id="volume">Volume</h2>
+<div class="code-block"><pre><code>	move.w	Loud,d0			; -2047 to 2047
+	ext.l	d0
+	moveq	#20,d1
+	lsl.l	d1,d0
+	move.l	d0,aud_VOL(a0)</code></pre></div>
+<p>A volume less than 0 turns the wave over. Play the same sound on both sides with one turned over, and it seems to come from nowhere in particular.</p>
+<p>Paula's 64 is 2047 here. So a player's volume is times 32, and 64 is a special case.</p>
+<h2 id="periods">Periods</h2>
+<p>A period is colour clocks to a sample: 3,546,894 a second on a PAL machine and 3,579,545 on an NTSC one.</p>
+<div class="code-block"><pre><code>period = clock / samples a second</code></pre></div>
+<p>With bit 5 it counts 64ths of one. High notes are then in tune, which Paula's weren't: the step between her two shortest periods is about a seventh of a semitone. The largest number is 65,535 all the same, so with bit 5 a sample can't last longer than 1,023 clocks: <strong>3,464 a second is the slowest.</strong></p>
+<p>There's no lowest period of 124 now. The DMA doesn't have one turn a line, but comes when it's wanted. 44,100 a second in 16 bits is period 80.4, so it's 5,147 with bit 5.</p>
+<h2 id="starting-and-stopping">Starting and stopping</h2>
+<p>In <code>DMACONX</code>:</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col"></th>
+<th scope="col">Longwords</th>
+<th scope="col">Words</th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">Channels 0–3</th>
+<td>bits 0–3</td>
+<td>use <code>DMACON</code> for Paula's kind</td>
+</tr>
+<tr>
+<th scope="row">Channels 4–7</th>
+<td>bits 16–19</td>
+<td>bits 20–23</td>
+</tr>
+</tbody></table></div>
+<p>Longwords take half as many turns on the bus. Use them, and begin your sample at a multiple of 4.</p>
+<p>To change sample, write the new address and length while the old one plays: they're taken up when it goes round. To start again at once, turn the channel off and on. There's no wait needed between the two, as there was with Paula, for her channel had to finish a sample to notice.</p>
+<p>Bit 6 of <code>CTL</code> is what Paula's coders wanted most. A sound plays once and stops, with no interrupt and no silent loop after it.</p>
+<h2 id="an-example">An example</h2>
+<p><a href="examples/ch11_sound.s"><code>examples/ch11_sound.s</code></a> plays a chord of four notes on all eight. Each note has a channel to the left and one to the right, and their volumes swell and fade against each other, so it wanders from side to side.</p>
+<p>All eight play the same wave, at periods of their own:</p>
+<div class="code-block"><pre><code>; A3, E4, A4 and C sharp 5: 220, 329.63, 440 and 554.37 a second.
+Notes:	dc.w	4031,2690,2015,1599</code></pre></div>
+<p>That's 3,546,894 × 64 / (220 × 256), and so on.</p>
+<h2 id="all-eight-at-once">All eight at once</h2>
+<p>One channel at full volume is half of the most a side can say <em>(chosen: the document isn't clear about it)</em>. So eight of them, four to a side, come to twice too much, and they're clipped. Bits 25 and 24 of <code>ADKCONX</code> divide the lot: 1 by two, 2 by four, 3 by eight. Bit 26 sends everything to both sides.</p>
+<h2 id="songs">Songs</h2>
+<p>LimTracker, Limoniter's tracker, writes songs for all eight channels: New as, Music, <strong>AAA Amiga, 8 tracks</strong>. Its Disk menu has a box for them, with each track's channel, sides and volume, and each sample's rate. <strong>Export</strong> there makes what a program needs:</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col"></th>
+<th scope="col"></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row"><code>song.lta</code></th>
+<td>the song. Any memory will do, and fast RAM is best</td>
+</tr>
+<tr>
+<th scope="row"><code>song.smp</code></th>
+<td>its samples, for the chips' memory at a multiple of 4</td>
+</tr>
+<tr>
+<th scope="row"><code>replay.i</code></th>
+<td>the replayer, to include among your code</td>
+</tr>
+<tr>
+<th scope="row"><code>song.s</code></th>
+<td>a program that plays it, with <code>aaa.i</code> and <code>start.i</code> that it includes</td>
+</tr>
+</tbody></table></div>
+<p>Players usually work a song out as they go: periods, slides, envelopes, vibrato. This one's been worked out already. For each tick there's a list of what's to be written to the chips, and only what's different from the tick before. Lists that are the same are kept once.</p>
+<div class="code-block"><pre><code>	lea	Song,a0
+	lea	Samples,a1
+	bsr	LT_Init
+	moveq	#0,d0			; from the start
+	bsr	LT_Play</code></pre></div>
+<p>Then once a frame <code>bsr LT_Tick</code>, if the song's ticks are as long as your frames: 60 a second is a tempo of <strong>150</strong>, and 50 is one of 125. For any other tempo there's <code>LT_Frame</code>, or a timer's interrupt by <code>LT_TimerOn</code>. The top of <code>replay.i</code> has them all.</p>
+<p>The lists are code: a MOVE for each register, with its value in it, and an RTS. <code>LT_Tick</code> jumps to the next one, and that's all.</p>
+<p>On the 25 MHz 68030, in ten songs of up to eight tracks, a tick took a seventh to a quarter of a line of the 31 kHz screen on average. The worst tick of all took a line and a half, starting several notes at once. A PAL television's line is twice as long, so halve those for one. With the song turned down by <code>LT_Volume</code> it's a line and a half more <em>(measured on Limoniter's emulator)</em>.</p>
+<p><strong>The copper can play it.</strong> Choose that in the box, and the lists are the copper's own instead, ending by going back to <code>COP2LC</code>. The song has to be in the chips' memory then. <code>LT_Copper</code> only finds the list, and you put its address in your own copper list for it to call, as in <a href="08-the-copper.html">chapter 8</a>. It can't be turned down that way.</p>
+<p>To keep a demo in time with its music, put <strong>E8x</strong> in the song where something's to happen. It isn't heard. <code>LT_Mark</code> is then x, and <code>LT_Marks</code> goes up by one.</p>
+<h2 id="interrupts">Interrupts</h2>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col"></th>
+<th scope="col">Ended</th>
+<th scope="col">Ran out of data</th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">Channels 0–3</th>
+<td><code>INTREQX</code> bits 7–10</td>
+<td>15–18</td>
+</tr>
+<tr>
+<th scope="row">Channels 4–7</th>
+<td>22–25</td>
+<td>26–29</td>
+</tr>
+</tbody></table></div>
+<p>The first comes when a sound starts, and then each time that a sample's last word begins. By then the channel has asked for what follows, so the address and length that you write are for the sample after that. It's as it was with Paula: you're always one ahead, and you have a whole sample's time to be it.</p>
+<h2 id="a-cd-s-sound">A CD's sound</h2>
+<p>The CD-ROM drive plays a disc by itself, straight to the speakers, for nothing: <a href="13-discs-and-disks.html">chapter 13</a>. For music in a demo that's the simplest there is.</p>
+<p>---</p>
+        <nav class="pager" aria-label="Back and next">
+<a class="pager-back" href="10-sprites-and-the-overlay.html"><span>Back</span>10. Sprites and the overlay</a>
+<a class="pager-next" href="12-genlock.html"><span>Next</span>12. Genlock</a>
+        </nav>
+      </div>
+    </div>
+  </main>
+
+  <footer class="bottom">
+    <div class="wrap bottom-inner">
+      <p><img src="../images/icon.png" alt="" width="20" height="20"> The AAA Programming Manual is CC0: copy it, change it, use it for anything. Limoniter is free software under the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>.</p>
+      <p><a href="../index.html#name">Why is it called Limoniter?</a> · <a href="https://github.com/jolyonralph/limoniter">GitHub</a> · <a href="../features.html">Full feature list</a> · <a href="../formats.html">File formats</a> · <a href="../whats-new.html">What's new</a> · <a href="../compare.html">How it compares</a></p>
+    </div>
+  </footer>
+
+  <dialog class="lightbox" aria-label="Screenshot">
+    <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    <img alt="">
+  </dialog>
+</body>
+</html>

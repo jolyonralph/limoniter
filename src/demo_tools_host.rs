@@ -157,7 +157,7 @@ mod tests {
     fn the_amiga_starters_are_on_new_as() {
         let (mut app, _ctx) = app_with("");
         let demo = crate::howtocode::single_file_demo();
-        for (name, text) in [("Amiga demo (68000, How To Code v8)", demo.as_str()), ("Amiga copper only (68000)", crate::amiga_starters::COPPER)] {
+        for (name, text) in [("Amiga demo (68000, How To Code v8)", demo.as_str()), ("Amiga copper only (68000)", crate::amiga_starters::COPPER), ("Amiga AAA boing ball (68030)", crate::amiga_starters::AAA_BOING), ("Amiga OS benchmark (68000)", crate::amiga_starters::BENCH)] {
             let index = app.new_kinds.iter().position(|k| k.name == name).unwrap();
             app.new_of_kind(index);
             assert_eq!(app.docs[app.active].text.all_lines().len(), text.lines().count());

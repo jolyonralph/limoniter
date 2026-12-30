@@ -1,0 +1,899 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>17. Index of registers · The AAA Programming Manual</title>
+  <meta name="description" content="Offsets are from $DFF000.">
+  <link rel="canonical" href="https://limoniter.com/aaa-manual/17-registers.html">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://limoniter.com/aaa-manual/17-registers.html">
+  <meta property="og:site_name" content="Limoniter">
+  <meta property="og:title" content="17. Index of registers · The AAA Programming Manual">
+  <meta property="og:description" content="Offsets are from $DFF000.">
+  <meta property="og:image" content="https://limoniter.com/images/social.png">
+  <link rel="icon" type="image/png" href="../images/icon.png">
+  <link rel="stylesheet" href="../css/style.css">
+  <script src="../js/main.js" defer></script>
+</head>
+<body>
+  <!-- Made from data/aaa-manual/17-registers.md by tools/make-howtocode.py. Change that file, not this one. -->
+  <a class="skip" href="#main">Skip to the content</a>
+
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="../index.html">
+        <img src="../images/icon.png" alt="" width="32" height="32">
+        <span>Limoniter</span>
+      </a>
+      <button class="menu-button" aria-expanded="false" aria-controls="nav">Menu</button>
+      <nav id="nav" class="nav">
+        <a href="../index.html#ide">IDE</a>
+        <a href="../index.html#features">Everyday work</a>
+        <a href="../index.html#retro">Older computers</a>
+        <a href="../index.html#machines">Machines</a>
+        <a href="../index.html#send">Send to device</a>
+        <a href="../index.html#screens">Screenshots</a>
+        <a href="../index.html#get">Download</a>
+        <a href="../whats-new.html">What's new</a>
+        <a href="index.html">Guide</a>
+        <a href="https://github.com/jolyonralph/limoniter" class="nav-github">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="section article guide">
+    <div class="wrap guide-layout">
+      <nav class="guide-pages" aria-label="The guide">
+        <p class="guide-pages-title">The AAA Programming Manual</p>
+        <ol>
+<li><a href="index.html">The AAA Programming Manual</a></li>
+<li><a href="01-introduction.html">1. Introduction</a></li>
+<li><a href="02-the-machine.html">2. The machine</a></li>
+<li><a href="03-a-first-program.html">3. A first program, with the system</a></li>
+<li><a href="04-drawing-and-pixels.html">4. Drawing and pixels</a></li>
+<li><a href="05-programs-for-every-amiga.html">5. Programs for every Amiga</a></li>
+<li><a href="06-taking-the-hardware.html">6. Taking the hardware</a></li>
+<li><a href="07-the-display.html">7. The display</a></li>
+<li><a href="08-the-copper.html">8. The copper</a></li>
+<li><a href="09-the-blitter.html">9. The blitter</a></li>
+<li><a href="10-sprites-and-the-overlay.html">10. Sprites and the overlay</a></li>
+<li><a href="11-sound.html">11. Sound</a></li>
+<li><a href="12-genlock.html">12. Genlock</a></li>
+<li><a href="13-discs-and-disks.html">13. Discs and disks</a></li>
+<li><a href="14-the-dsp.html">14. The DSP3210</a></li>
+<li><a href="15-speed-and-timing.html">15. Speed and timing</a></li>
+<li><a href="16-converting-aa-games-and-demos.html">16. Converting AA games and demos</a></li>
+<li><a href="17-registers.html" aria-current="page">17. Index of registers</a></li>
+<li><a href="18-calls.html">18. Index of calls</a></li>
+<li><a href="19-what-isnt-certain.html">19. What isn&#x27;t certain</a></li>
+        </ol>
+      </nav>
+      <div class="guide-page">
+        <p class="back"><a href="../index.html">‹ Limoniter</a></p>
+        <h1>17. Index of registers</h1>
+        <div class="article-lead">
+<p>Offsets are from <code>$DFF000</code>. <strong>R</strong> is read, <strong>W</strong> written. Names with an X or an N at the end are new, and are longwords. In the last column: <em>no</em> is a register that Limoniter doesn't emulate.</p>
+        </div>
+<nav class="contents" aria-label="On this page">
+<ul>
+<li><a href="#below-200-as-on-ecs">Below $200: as on ECS</a></li>
+<li><a href="#the-new-ones">The new ones</a></li>
+<li><a href="#the-cd-rom-drive-s">The CD-ROM drive's</a></li>
+<li><a href="#the-hard-disk-s">The hard disk's</a></li>
+<li><a href="#the-dsp-s">The DSP's</a></li>
+</ul>
+</nav>
+<h2 id="below-200-as-on-ecs">Below $200: as on ECS</h2>
+<p>These do what they did, so here they're only named. The ones to be careful with are marked.</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Offset</th>
+<th scope="col">Name</th>
+<th scope="col"></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row"><code>$002</code> <code>$004</code> <code>$006</code></th>
+<td><code>DMACONR</code> <code>VPOSR</code> <code>VHPOSR</code></td>
+<td><code>VPOSR</code> bits 14, 13: 1, 0 on AAA</td>
+</tr>
+<tr>
+<th scope="row"><code>$008</code>–<code>$00E</code></th>
+<td><code>DSKDATR</code> <code>JOY0DAT</code> <code>JOY1DAT</code> <code>CLXDAT</code></td>
+<td></td>
+</tr>
+<tr>
+<th scope="row"><code>$010</code>–<code>$01E</code></th>
+<td><code>ADKCONR</code> <code>POT0DAT</code> <code>POT1DAT</code> <code>POTINP</code> <code>SERDATR</code> <code>DSKBYTR</code> <code>INTENAR</code> <code>INTREQR</code></td>
+<td><code>POTINP</code> bit 4: Mary</td>
+</tr>
+<tr>
+<th scope="row"><code>$020</code>–<code>$036</code></th>
+<td><code>DSKPTH</code>... <code>COPCON</code> <code>SERDAT</code> <code>SERPER</code> <code>POTGO</code> <code>JOYTEST</code></td>
+<td></td>
+</tr>
+<tr>
+<th scope="row"><code>$040</code>–<code>$074</code></th>
+<td>the old blitter</td>
+<td></td>
+</tr>
+<tr>
+<th scope="row"><code>$07C</code></th>
+<td><code>MONICAID</code></td>
+<td>lower byte <code>$F0</code></td>
+</tr>
+<tr>
+<th scope="row"><code>$07E</code></th>
+<td><code>DSKSYNC</code></td>
+<td></td>
+</tr>
+<tr>
+<th scope="row"><code>$080</code>–<code>$08E</code></th>
+<td><code>COP1LC</code> <code>COP2LC</code> <code>COPJMP1</code> <code>COPJMP2</code> <code>COPINS</code> <code>DIWSTRT</code></td>
+<td></td>
+</tr>
+<tr>
+<th scope="row"><code>$090</code>–<code>$09E</code></th>
+<td><code>DIWSTOP</code> <code>DDFSTRT</code> <code>DDFSTOP</code> <code>DMACON</code> <code>CLXCON</code> <code>INTENA</code> <code>INTREQ</code> <code>ADKCON</code></td>
+<td>the fetch: <a href="07-the-display.html">chapter 7</a></td>
+</tr>
+<tr>
+<th scope="row"><code>$0A0</code>–<code>$0DA</code></th>
+<td>sound, channels 0 to 3</td>
+<td></td>
+</tr>
+<tr>
+<th scope="row"><code>$0E0</code>–<code>$0FE</code></th>
+<td><code>BPL1PT</code> to <code>BPL8PT</code></td>
+<td></td>
+</tr>
+<tr>
+<th scope="row"><code>$100</code></th>
+<td><code>BPLCON0</code></td>
+<td>below</td>
+</tr>
+<tr>
+<th scope="row"><code>$102</code> <code>$104</code> <code>$106</code> <code>$10C</code></th>
+<td><code>BPLCON1</code> to <code>BPLCON4</code></td>
+<td>below</td>
+</tr>
+<tr>
+<th scope="row"><code>$108</code> <code>$10A</code></th>
+<td><code>BPL1MOD</code> <code>BPL2MOD</code></td>
+<td></td>
+</tr>
+<tr>
+<th scope="row"><code>$120</code>–<code>$17E</code></th>
+<td>sprites</td>
+<td></td>
+</tr>
+<tr>
+<th scope="row"><code>$180</code>–<code>$1BE</code></th>
+<td><code>COLOR00</code> to <code>COLOR31</code></td>
+<td>12 bits, doubled to 24</td>
+</tr>
+<tr>
+<th scope="row"><code>$1C0</code>–<code>$1E4</code></th>
+<td>the monitor</td>
+<td></td>
+</tr>
+<tr>
+<th scope="row"><code>$1DC</code></th>
+<td><code>BEAMCON0</code></td>
+<td>below</td>
+</tr>
+<tr>
+<th scope="row"><code>$1E4</code></th>
+<td><code>DIWHIGH</code></td>
+<td></td>
+</tr>
+<tr>
+<th scope="row"><code>$1F0</code>–<code>$1F6</code></th>
+<td><code>AUD4DAT</code> to <code>AUD7DAT</code></td>
+<td>new, but words</td>
+</tr>
+<tr>
+<th scope="row"><code>$1FC</code></th>
+<td>nothing: AA's <code>FMODE</code> isn't here</td>
+<td></td>
+</tr>
+</tbody></table></div>
+<h3 id="bplcon0">BPLCON0</h3>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Bit</th>
+<th scope="col"></th>
+<th scope="col">Bit</th>
+<th scope="col"></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">15</th>
+<td><code>HIRES</code></td>
+<td>7</td>
+<td>HAM8 or HAM10</td>
+</tr>
+<tr>
+<th scope="row">14–12</th>
+<td>planes, bits 2–0</td>
+<td>5–4</td>
+<td>planes, bits 4–3</td>
+</tr>
+<tr>
+<th scope="row">11</th>
+<td>HAM</td>
+<td>2</td>
+<td>interlaced</td>
+</tr>
+<tr>
+<th scope="row">10</th>
+<td><code>DUAL</code></td>
+<td>1</td>
+<td><code>ERSY</code>: sync from outside</td>
+</tr>
+<tr>
+<th scope="row">9</th>
+<td>colour</td>
+<td>0</td>
+<td><code>ENBPLCN3</code></td>
+</tr>
+</tbody></table></div>
+<h3 id="bplcon2">BPLCON2</h3>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Bits</th>
+<th scope="col"></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">14–12</th>
+<td>the plane that's the genlock's</td>
+</tr>
+<tr>
+<th scope="row">11</th>
+<td>go by that plane</td>
+</tr>
+<tr>
+<th scope="row">10</th>
+<td>go by the colour table's bit 31</td>
+</tr>
+<tr>
+<th scope="row">9</th>
+<td>no half-bright with six planes</td>
+</tr>
+<tr>
+<th scope="row">6</th>
+<td>playfield 2, or the overlay, in front</td>
+</tr>
+<tr>
+<th scope="row">5–3, 2–0</th>
+<td>how many pairs of sprites are in front of playfields 2 and 1</td>
+</tr>
+</tbody></table></div>
+<h3 id="bplcon3-with-enbplcn3">BPLCON3 (with ENBPLCN3)</h3>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Bits</th>
+<th scope="col"></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">15</th>
+<td>send lines more than once</td>
+</tr>
+<tr>
+<th scope="row">14–12</th>
+<td>the kind of pixel: 0 planes, 1 hybrid, 2 chunky, 3 PackLut, 4 Half 4, 5 Half 8, 6 Half 2, 7 PackHy</td>
+</tr>
+<tr>
+<th scope="row">11–9</th>
+<td>the pixel clock, MHz: 0 the bus's 14.3, 1 28.6, 2 36.0, 3 31.7, 4 64.0, 5 44.0, 6 50.0, 7 110</td>
+</tr>
+<tr>
+<th scope="row">8–7</th>
+<td>lines sent 4 times less this</td>
+</tr>
+<tr>
+<th scope="row">6</th>
+<td><code>BASEN</code>: use <code>BPLOFFN</code> and <code>BPLCON4</code>'s upper byte</td>
+</tr>
+<tr>
+<th scope="row">5</th>
+<td>black border</td>
+</tr>
+<tr>
+<th scope="row">4</th>
+<td>no video in the border</td>
+</tr>
+<tr>
+<th scope="row">2</th>
+<td>no video anywhere</td>
+</tr>
+</tbody></table></div>
+<h3 id="bplcon4">BPLCON4</h3>
+<p>15–8 turn the pens over (with <code>BASEN</code>). 7–4 and 3–0 are the upper four bits of even and odd sprites' pens.</p>
+<h3 id="beamcon0">BEAMCON0</h3>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Bit</th>
+<th scope="col"></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">15</th>
+<td>the copper counts the monitor's lines, not the picture's</td>
+</tr>
+<tr>
+<th scope="row">10</th>
+<td><code>BEAMLCK</code>: the monitor's registers can't be changed</td>
+</tr>
+<tr>
+<th scope="row">6, 5</th>
+<td>NTSC, PAL</td>
+</tr>
+<tr>
+<th scope="row">4</th>
+<td><code>BEAMEN</code>: the beam's on</td>
+</tr>
+</tbody></table></div>
+<p>While it's locked, a write with neither bit 10 nor bit 4 does nothing <em>(chosen)</em>.</p>
+<h2 id="the-new-ones">The new ones</h2>
+<h3 id="control-and-interrupts">Control and interrupts</h3>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Offset</th>
+<th scope="col">Name</th>
+<th scope="col"></th>
+<th scope="col"></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row"><code>$204</code></th>
+<td><code>VHPOSRX</code></td>
+<td>R</td>
+<td>the line, and the pixel</td>
+</tr>
+<tr>
+<th scope="row"><code>$20C</code></th>
+<td><code>DMACONRX</code></td>
+<td>R</td>
+<td></td>
+</tr>
+<tr>
+<th scope="row"><code>$210</code></th>
+<td><code>ADKCONRX</code></td>
+<td>R</td>
+<td></td>
+</tr>
+<tr>
+<th scope="row"><code>$218</code> <code>$21C</code></th>
+<td><code>INTREQRX</code> <code>INTENARX</code></td>
+<td>R</td>
+<td></td>
+</tr>
+<tr>
+<th scope="row"><code>$22C</code></th>
+<td><code>VHPOSWX</code></td>
+<td>W</td>
+<td></td>
+</tr>
+<tr>
+<th scope="row"><code>$28C</code></th>
+<td><code>ADKCONX</code></td>
+<td>W</td>
+<td>bit 31 sets or clears</td>
+</tr>
+<tr>
+<th scope="row"><code>$290</code></th>
+<td><code>DMACONX</code></td>
+<td>W</td>
+<td>bit 31 sets or clears</td>
+</tr>
+<tr>
+<th scope="row"><code>$294</code> <code>$29C</code></th>
+<td><code>INTENAX</code> <code>INTREQX</code></td>
+<td>W</td>
+<td>bit 31 sets or clears</td>
+</tr>
+<tr>
+<th scope="row"><code>$408</code> <code>$430</code></th>
+<td><code>PRITEST</code> <code>PRISET</code></td>
+<td>R, W</td>
+<td><code>PROPRI</code> and <code>BLTPRI</code> by themselves</td>
+</tr>
+<tr>
+<th scope="row"><code>$424</code> <code>$560</code></th>
+<td><code>GENERALR</code> <code>GENERALW</code></td>
+<td>R, W</td>
+<td>32 bits of yours</td>
+</tr>
+<tr>
+<th scope="row"><code>$428</code></th>
+<td><code>VPPOSRN</code></td>
+<td>R</td>
+<td>the monitor's line, not the picture's</td>
+</tr>
+</tbody></table></div>
+<p><strong>DMACONX:</strong></p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Bits</th>
+<th scope="col"></th>
+<th scope="col">Bits</th>
+<th scope="col"></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">24</th>
+<td><code>COPPRI</code></td>
+<td>9</td>
+<td><code>DMAEN</code>: everything</td>
+</tr>
+<tr>
+<th scope="row">23–20</th>
+<td>sounds 7–4, by words</td>
+<td>8</td>
+<td><code>BPLEN</code></td>
+</tr>
+<tr>
+<th scope="row">19–16</th>
+<td>sounds 7–4, by longwords</td>
+<td>7</td>
+<td><code>COPENX</code>, the 32-bit copper</td>
+</tr>
+<tr>
+<th scope="row">15</th>
+<td><code>OVRLAYEN</code></td>
+<td>6</td>
+<td><code>BLTEN</code></td>
+</tr>
+<tr>
+<th scope="row">14, 13</th>
+<td>read: blitter busy, and all it wrote was 0</td>
+<td>5</td>
+<td><code>SPRENX</code></td>
+</tr>
+<tr>
+<th scope="row">12, 10</th>
+<td><code>PROPRI</code>, <code>BLTPRI</code></td>
+<td>4</td>
+<td><code>DSKENX</code></td>
+</tr>
+<tr>
+<th scope="row">11</th>
+<td><code>BBRSTENX</code>: blitter's bursts</td>
+<td>3–0</td>
+<td>sounds 3–0, by longwords</td>
+</tr>
+</tbody></table></div>
+<p><strong>INTENAX and INTREQX:</strong> 0 to 13 as in <code>INTENA</code>, 14 all of them (<code>INTENAX</code>), and</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Bits</th>
+<th scope="col">Level</th>
+<th scope="col"></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">15–18</th>
+<td>4</td>
+<td>sounds 0–3 ran out</td>
+</tr>
+<tr>
+<th scope="row">21</th>
+<td>5</td>
+<td>a line's picture didn't come in time</td>
+</tr>
+<tr>
+<th scope="row">22–25</th>
+<td>4</td>
+<td>sounds 4–7</td>
+</tr>
+<tr>
+<th scope="row">26–29</th>
+<td>4</td>
+<td>sounds 4–7 ran out</td>
+</tr>
+<tr>
+<th scope="row">30</th>
+<td>1</td>
+<td>serial port 2 can take another</td>
+</tr>
+</tbody></table></div>
+<p><strong>ADKCONX:</strong> 26 all sound to both sides. 25–24 sound divided by 2 to that power. 14–8 as <code>ADKCON</code>'s, but for 11, which is part of the CD mode. 7 is <code>FASTB</code>, high-density disks at full speed. 6–0 are other new ways of the disk controller, of which only the CD's sound is emulated.</p>
+<h3 id="the-copper">The copper</h3>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Offset</th>
+<th scope="col">Name</th>
+<th scope="col"></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row"><code>$280</code> <code>$284</code></th>
+<td><code>COP1LCX</code> <code>COP2LCX</code></td>
+<td></td>
+</tr>
+<tr>
+<th scope="row"><code>$404</code> <code>$550</code></th>
+<td><code>COINTRER</code> <code>COINTREW</code></td>
+<td>bit 0: the blitter's end starts it. 16: asked for</td>
+</tr>
+<tr>
+<th scope="row"><code>$538</code> <code>$53C</code></th>
+<td><code>COPJMP3</code> <code>COPJMP4</code></td>
+<td></td>
+</tr>
+<tr>
+<th scope="row"><code>$540</code> <code>$544</code></th>
+<td><code>COP3LC</code> <code>COP4LC</code></td>
+<td></td>
+</tr>
+<tr>
+<th scope="row"><code>$548</code></th>
+<td><code>COPBLITLC</code></td>
+<td></td>
+</tr>
+<tr>
+<th scope="row"><code>$54C</code> <code>$554</code></th>
+<td><code>COPRET</code> <code>COPRETC</code></td>
+<td></td>
+</tr>
+<tr>
+<th scope="row"><code>$534</code></th>
+<td><code>COPWAIT</code></td>
+<td><em>no</em></td>
+</tr>
+</tbody></table></div>
+<h3 id="the-blitter">The blitter</h3>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Offset</th>
+<th scope="col">Name</th>
+<th scope="col"></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row"><code>$238</code></th>
+<td><code>BLTPATRNR</code></td>
+<td>R: the line's pattern, as it's now turned</td>
+</tr>
+<tr>
+<th scope="row"><code>$23C</code></th>
+<td><code>BLTLLENX</code></td>
+<td><em>no</em>. R: how much of a line is left</td>
+</tr>
+<tr>
+<th scope="row"><code>$244</code></th>
+<td><code>BLTPMSKX</code></td>
+<td>bits that may change</td>
+</tr>
+<tr>
+<th scope="row"><code>$24C</code> <code>$250</code> <code>$258</code></th>
+<td><code>BLTASRCPTX</code> <code>BLTBSRCPTX</code> <code>BLTDSRCPTX</code></td>
+<td>bit addresses</td>
+</tr>
+<tr>
+<th scope="row"><code>$25C</code> <code>$260</code> <code>$264</code></th>
+<td><code>BLTASRCWDX</code> <code>BLTBSRCWDX</code> <code>BLTDSRCWDX</code></td>
+<td>width &lt;&lt; 16</td>
+</tr>
+<tr>
+<th scope="row"><code>$268</code></th>
+<td><code>BLTSIZEX</code></td>
+<td>height &lt;&lt; 16, width</td>
+</tr>
+<tr>
+<th scope="row"><code>$26C</code> <code>$270</code> <code>$274</code></th>
+<td><code>BLTAORGX</code> <code>BLTBORGX</code> <code>BLTDORGX</code></td>
+<td>across &lt;&lt; 16, down</td>
+</tr>
+<tr>
+<th scope="row"><code>$278</code></th>
+<td><code>BLTFUNCX</code></td>
+<td>go: <a href="09-the-blitter.html">chapter 9</a></td>
+</tr>
+<tr>
+<th scope="row"><code>$43C</code> <code>$440</code></th>
+<td><code>BLTLCLPAX</code> <code>BLTLCLPBX</code></td>
+<td>across &lt;&lt; 16, down</td>
+</tr>
+<tr>
+<th scope="row"><code>$444</code> <code>$448</code> <code>$450</code></th>
+<td><code>BLTLCOLORX</code> <code>BLTLPATRNX</code> <code>BLTLPMSKX</code></td>
+<td></td>
+</tr>
+<tr>
+<th scope="row"><code>$454</code> <code>$458</code></th>
+<td><code>BLTLMAPPTX</code> <code>BLTLMAPWDX</code></td>
+<td></td>
+</tr>
+<tr>
+<th scope="row"><code>$45C</code> <code>$460</code> <code>$464</code></th>
+<td><code>BLTLEND1X</code> <code>BLTLEND2X</code> <code>BLTLFUNCX</code></td>
+<td></td>
+</tr>
+<tr>
+<th scope="row"><code>$468</code> <code>$46C</code> <code>$470</code></th>
+<td><code>BLTADATX</code> <code>BLTBDATX</code> <code>BLTCDATX</code></td>
+<td></td>
+</tr>
+<tr>
+<th scope="row"><code>$480</code></th>
+<td><code>BLTTST</code></td>
+<td><em>no</em></td>
+</tr>
+</tbody></table></div>
+<h3 id="the-display-and-the-monitor">The display and the monitor</h3>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Offset</th>
+<th scope="col">Name</th>
+<th scope="col"></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row"><code>$3C0</code></th>
+<td><code>HTOTALX</code></td>
+<td></td>
+</tr>
+<tr>
+<th scope="row"><code>$3C4</code> <code>$3C8</code></th>
+<td><code>DIWSTRTX</code> <code>DIWSTOPX</code></td>
+<td>line &lt;&lt; 16, pixel</td>
+</tr>
+<tr>
+<th scope="row"><code>$3CC</code> <code>$3D0</code></th>
+<td><code>HBSTOPX</code> <code>HBSTRTX</code></td>
+<td></td>
+</tr>
+<tr>
+<th scope="row"><code>$3D4</code></th>
+<td><code>HCENTERX</code></td>
+<td><em>no</em></td>
+</tr>
+<tr>
+<th scope="row"><code>$3D8</code> <code>$3DC</code></th>
+<td><code>HSSTOPX</code> <code>HSSTRTX</code></td>
+<td></td>
+</tr>
+<tr>
+<th scope="row"><code>$3E0</code>–<code>$3F4</code></th>
+<td><code>BPL1PTX</code> to <code>BPL6PTX</code></td>
+<td></td>
+</tr>
+<tr>
+<th scope="row"><code>$5D8</code>–<code>$5FC</code></th>
+<td><code>BPL7PT</code> to <code>BPL16PT</code></td>
+<td></td>
+</tr>
+<tr>
+<th scope="row"><code>$488</code> <code>$49C</code></th>
+<td><code>MONITORID</code> <code>MONTEST</code></td>
+<td><em>no</em></td>
+</tr>
+<tr>
+<th scope="row"><code>$490</code> <code>$504</code></th>
+<td><code>BPLOFFR</code> <code>BPLOFFN</code></td>
+<td>added to pens: even sprites, odd sprites, even planes, odd planes, a byte each</td>
+</tr>
+<tr>
+<th scope="row"><code>$530</code></th>
+<td><code>BPLOVRDAT</code></td>
+<td>the DMA's</td>
+</tr>
+<tr>
+<th scope="row"><code>$568</code>–<code>$584</code></th>
+<td>burst, equalising and serration, <code>CLCNTR</code></td>
+<td><em>no</em></td>
+</tr>
+<tr>
+<th scope="row"><code>$588</code></th>
+<td><code>MLSYNC</code></td>
+<td><em>no</em></td>
+</tr>
+<tr>
+<th scope="row"><code>$800</code></th>
+<td><code>COLORNR</code></td>
+<td>R: 256 longwords</td>
+</tr>
+<tr>
+<th scope="row"><code>$C00</code></th>
+<td><code>COLORNW</code></td>
+<td>W: 256 longwords, bit 31 the genlock's</td>
+</tr>
+</tbody></table></div>
+<h3 id="sprites">Sprites</h3>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Offset</th>
+<th scope="col">Name</th>
+<th scope="col"></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row"><code>$320</code>–<code>$33C</code></th>
+<td><code>SPR0PTX</code> to <code>SPR7PTX</code></td>
+<td></td>
+</tr>
+<tr>
+<th scope="row"><code>$340</code>–<code>$37C</code></th>
+<td><code>SPR0DATAX</code> <code>SPR0DATBX</code>...</td>
+<td></td>
+</tr>
+<tr>
+<th scope="row"><code>$380</code>–<code>$3BC</code></th>
+<td><code>SPR0POSX</code> <code>SPR0CTLX</code>...</td>
+<td><a href="10-sprites-and-the-overlay.html">chapter 10</a></td>
+</tr>
+<tr>
+<th scope="row"><code>$298</code></th>
+<td><code>CLXCONX</code></td>
+<td>planes that count &lt;&lt; 16, and what they must be</td>
+</tr>
+<tr>
+<th scope="row"><code>$494</code> <code>$498</code></th>
+<td><code>CLXCONOEN</code> <code>CLXCONODN</code></td>
+<td>the same for a chunky pixel</td>
+</tr>
+</tbody></table></div>
+<h3 id="sound-disk-and-serial">Sound, disk and serial</h3>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Offset</th>
+<th scope="col">Name</th>
+<th scope="col"></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row"><code>$2A0</code> + 24 × n</th>
+<td>channels 0 to 3</td>
+<td><a href="11-sound.html">chapter 11</a></td>
+</tr>
+<tr>
+<th scope="row"><code>$4A0</code> + 24 × n</th>
+<td>channels 4 to 7</td>
+<td></td>
+</tr>
+<tr>
+<th scope="row"><code>$208</code> <code>$214</code></th>
+<td><code>DSKDATRX</code> <code>DSKBYTRX</code></td>
+<td>R</td>
+</tr>
+<tr>
+<th scope="row"><code>$220</code> <code>$224</code></th>
+<td><code>DSKPLLP</code> <code>DSKPLLF</code></td>
+<td>the data separator; only the CD's sound</td>
+</tr>
+<tr>
+<th scope="row"><code>$234</code> <code>$27C</code></th>
+<td><code>DSKPTX</code> <code>DSKSYNCX</code></td>
+<td></td>
+</tr>
+<tr>
+<th scope="row"><code>$594</code> <code>$598</code> <code>$5A0</code></th>
+<td><code>DSKGAP</code> <code>DSKLENN</code> <code>DSKBKPT</code></td>
+<td>only the CD's sound</td>
+</tr>
+<tr>
+<th scope="row"><code>$590</code> <code>$59C</code> <code>$5A4</code></th>
+<td><code>DSKCRCI</code> <code>DSKHDPT</code> <code>DSKTST</code></td>
+<td><em>no</em></td>
+</tr>
+<tr>
+<th scope="row"><code>$41C</code> <code>$484</code> <code>$48C</code></th>
+<td><code>SERDATR2N</code> <code>SERDAT2N</code> <code>SERPERN</code></td>
+<td>the second serial port. It sends to nowhere</td>
+</tr>
+</tbody></table></div>
+<h3 id="memory">Memory</h3>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Offset</th>
+<th scope="col">Name</th>
+<th scope="col"></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row"><code>$400</code> <code>$47C</code></th>
+<td><code>RAMATRN</code>, read and written</td>
+<td>what RAM there is. The ROM's</td>
+</tr>
+</tbody></table></div>
+<h2 id="the-cd-rom-drive-s">The CD-ROM drive's</h2>
+<p>Longwords from <code>$D80100</code>.</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Offset</th>
+<th scope="col">Read</th>
+<th scope="col">Written</th>
+</tr></thead><tbody>
+<tr>
+<th scope="row"><code>$00</code></th>
+<td><code>CDRM</code></td>
+<td></td>
+</tr>
+<tr>
+<th scope="row"><code>$04</code></th>
+<td>blocks on the disc</td>
+<td></td>
+</tr>
+<tr>
+<th scope="row"><code>$08</code></th>
+<td>0: a disc's in. 1, 2, 3: interrupts asked, for a change, the end of playing, the end of a read</td>
+<td>1 to 3 take them back</td>
+</tr>
+<tr>
+<th scope="row"><code>$0C</code></th>
+<td>discs in and out since power-on</td>
+<td></td>
+</tr>
+<tr>
+<th scope="row"><code>$10</code> <code>$14</code> <code>$18</code></th>
+<td></td>
+<td>first block, how many (1 to 32), address</td>
+</tr>
+<tr>
+<th scope="row"><code>$1C</code></th>
+<td>3 reading, 4 read, 0 moved, 1 couldn't, 2 no disc</td>
+<td>1 read data, 2 read sound, 3 move it to memory, 0 give up</td>
+</tr>
+<tr>
+<th scope="row"><code>$20</code></th>
+<td>interrupts wanted: 0 a change, 1 the end of playing, 2 of a read</td>
+<td>the same</td>
+</tr>
+<tr>
+<th scope="row"><code>$24</code></th>
+<td>first track &lt;&lt; 16, last</td>
+<td></td>
+</tr>
+<tr>
+<th scope="row"><code>$28</code></th>
+<td>the chosen track's first block</td>
+<td>the track, or <code>$AA</code> for the end</td>
+</tr>
+<tr>
+<th scope="row"><code>$2C</code></th>
+<td>what it is: 1 data, 2 sound</td>
+<td></td>
+</tr>
+<tr>
+<th scope="row"><code>$30</code> <code>$34</code></th>
+<td></td>
+<td>play from, and stop before</td>
+</tr>
+<tr>
+<th scope="row"><code>$38</code></th>
+<td>0 no, 1 playing, 2 paused, 3 finished, 4 couldn't</td>
+<td>0 stop, 1 play, 2 pause, 3 go on</td>
+</tr>
+<tr>
+<th scope="row"><code>$3C</code></th>
+<td>the block being played</td>
+<td></td>
+</tr>
+<tr>
+<th scope="row"><code>$40</code></th>
+<td>how loud, left &lt;&lt; 16 and right, to <code>$8000</code></td>
+<td>the same</td>
+</tr>
+<tr>
+<th scope="row"><code>$44</code></th>
+<td>0: the digital sound goes to Mary</td>
+<td>the same</td>
+</tr>
+</tbody></table></div>
+<h2 id="the-hard-disk-s">The hard disk's</h2>
+<p>Longwords from <code>$D80000</code>: <code>$00</code> <code>AAAD</code>, <code>$04</code> blocks of 512 bytes, <code>$08</code> the first longword on it. Written: <code>$0C</code> first block, <code>$10</code> how many (to 128), <code>$14</code> address, <code>$18</code> 1 to read or 2 to write. <code>$18</code> is then 0 if it went well.</p>
+<h2 id="the-dsp-s">The DSP's</h2>
+<p><code>$DD0080</code>, a byte: 0 reset, <code>$81</code> run. <code>$DD005C</code>, a longword: all ones if there's none. <a href="14-the-dsp.html">Chapter 14</a>.</p>
+<p>---</p>
+        <nav class="pager" aria-label="Back and next">
+<a class="pager-back" href="16-converting-aa-games-and-demos.html"><span>Back</span>16. Converting AA games and demos</a>
+<a class="pager-next" href="18-calls.html"><span>Next</span>18. Index of calls</a>
+        </nav>
+      </div>
+    </div>
+  </main>
+
+  <footer class="bottom">
+    <div class="wrap bottom-inner">
+      <p><img src="../images/icon.png" alt="" width="20" height="20"> The AAA Programming Manual is CC0: copy it, change it, use it for anything. Limoniter is free software under the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>.</p>
+      <p><a href="../index.html#name">Why is it called Limoniter?</a> · <a href="https://github.com/jolyonralph/limoniter">GitHub</a> · <a href="../features.html">Full feature list</a> · <a href="../formats.html">File formats</a> · <a href="../whats-new.html">What's new</a> · <a href="../compare.html">How it compares</a></p>
+    </div>
+  </footer>
+
+  <dialog class="lightbox" aria-label="Screenshot">
+    <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    <img alt="">
+  </dialog>
+</body>
+</html>

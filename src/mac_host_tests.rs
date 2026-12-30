@@ -128,9 +128,9 @@ fn the_pcs_keys_are_the_macs() {
 
 #[test]
 fn its_screen_is_drawn_in_whole_dots_where_it_can_be() {
-    assert_eq!(screen_size(egui::vec2(1100.0, 900.0), 1.0), egui::vec2(1024.0, 684.0));
-    assert_eq!(screen_size(egui::vec2(800.0, 900.0), 1.5).x * 1.5, 1024.0);
-    assert!(screen_size(egui::vec2(300.0, 900.0), 1.0).x <= 300.0);
+    assert_eq!(screen_size((512, 342), egui::vec2(1100.0, 900.0), 1.0), egui::vec2(1024.0, 684.0));
+    assert_eq!(screen_size((512, 342), egui::vec2(800.0, 900.0), 1.5).x * 1.5, 1024.0);
+    assert!(screen_size((512, 342), egui::vec2(300.0, 900.0), 1.0).x <= 300.0);
 }
 
 /// With no ROM chosen, which a test never has, it's offered first for a disk, and its panel asks for one.
@@ -232,7 +232,7 @@ fn it_can_be_looked_at_and_its_disks_changed() {
     assert!(running.unsaved());
     app.mac_do(0, Asked::PutBack(0));
     assert!(on(&mut app).machine.board.iwm.drives[0].disk.is_some());
-    app.mac_do(0, Asked::Blank(1));
+    app.mac_do(0, Asked::Blank(1, false));
     assert_eq!(on(&mut app).floppy(1).map(|d| d.sides), Some(2));
     on(&mut app).floppy(0).unwrap().changed = false;
     app.stop_all_sessions();
@@ -429,5 +429,73 @@ fn a_volume_by_itself_is_for_mini_vmac() {
     asked_then(true);
     app.mac_choose_hard_disk(0, &path);
     assert!(matches!(&app.dialog, Dialog::Message { body, .. } if body.contains("press F9")) && asked_then(false) == 0);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A saved machine's own Mac: its model, memory, disks and settings, which the Mac that isn't saved doesn't share.
+#[test]
+fn a_saved_machine_has_a_tab_and_settings_of_its_own() {
+    let dir = folder("saved");
+    let store = crate::machine_store::Store::at(dir.join("machines"));
+    let mut saved = store.create("Old Plus", "mac", vec![("model".into(), "plus".into()), ("memory".into(), "2048".into())]).unwrap();
+    for (n, system) in [(0, true), (1, false)] {
+        let name = format!("hd{n}.img");
+        std::fs::write(saved.folder.join(&name), hard_disk_image(system)).unwrap();
+        saved.disks.push(name);
+    }
+    saved.save().unwrap();
+    let floppy = dir.join("data.dsk");
+    std::fs::write(&floppy, disk(819_200, false)).unwrap();
+
+    let (mut app, ctx) = with_its_own_tab();
+    let others = crate::mac_roms::chosen();
+    app.open_saved_mac(saved.clone()).unwrap();
+    assert_eq!((app.docs.len(), app.running.sessions.len(), app.docs[app.active].name().as_str()), (2, 2, "Old Plus"));
+    let its = |app: &Limoniter| app.mac_of(app.docs[app.active].id).expect("it's on");
+    let index = its(&app);
+    let running = app.mac_on(index).unwrap();
+    assert!(running.machine.board.scsi.drives.iter().flatten().count() == 2 && running.note.is_none(), "{:?}", running.note);
+    assert_eq!(setup(running.its()).memory(Model::Plus), 2048);
+    assert!(crate::machine_store::lock_is_held(&saved.folder));
+    // Started again it's shown; anywhere else, it's refused while it's on.
+    app.open_saved_mac(saved.clone()).unwrap();
+    assert_eq!((app.docs.len(), app.running.sessions.len()), (2, 2));
+    app.new_document();
+    let refused = app.run_mac_with(Runnable::from_file("a.dsk", disk(819_200, true)).unwrap(), Some(saved.clone())).unwrap_err();
+    assert!(refused.contains("Old Plus"), "{refused}");
+    app.open_saved_mac(saved.clone()).unwrap();
+    assert_eq!((its(&app), app.running.sessions.len()), (index, 2));
+    // Its memory, floppies and battery are its own.
+    app.mac_insert_file(index, 0, &floppy);
+    let on = app.mac_on(index).unwrap();
+    change(on.its(), |c| c.kilobytes = Some(4096));
+    on.machine.board.clock.changes += 1;
+    app.mac_do(index, Asked::Restart);
+    let on = app.mac_on(index).expect("it's on again, its lock and disks having been let go");
+    assert!(on.floppy(0).is_some(), "the floppy is in it again");
+    assert_eq!(setup(on.its()).memory(Model::Plus), 4096);
+    assert!(saved.folder.join("mac-pram-plus.bin").is_file());
+    assert_eq!(saved.now().setting("floppy"), Some(floppy.display().to_string().as_str()));
+    assert_eq!(crate::mac_roms::chosen(), others, "the other Mac's are as they were");
+    // The box to pick a hard disk is the other's alone.
+    tab_frame(&mut app, &ctx, Vec::new());
+    let found = crate::access::tests::nodes(&tab_frame(&mut app, &ctx, Vec::new()));
+    assert!(crate::access::tests::find(&found, egui::accesskit::Role::Button, "Hard disk\u{2026}").is_none());
+    app.mac_do(index, Asked::Stop);
+    assert!(!crate::machine_store::lock_is_held(&saved.folder));
+    app.switch_mac_tab_on();
+    assert!(crate::machine_store::lock_is_held(&saved.folder), "switched on from its tab, it's the same machine");
+    app.open_mac_tab();
+    assert!(app.docs[app.active].mac_saved.is_none());
+    app.stop_all_sessions();
+
+    // On one with no ROM for its model, that's said.
+    let mut small = saved.now();
+    small.set_setting("model", "512k");
+    small.save().unwrap();
+    app.run_mac_with(Runnable::from_file("a.dsk", disk(409_600, true)).unwrap(), Some(small)).unwrap();
+    let SessionKind::Mac { machine, error, .. } = &app.running.sessions[0].kind else { panic!("a Mac") };
+    assert!(matches!(**machine, MacRun::NeedsRom) && error.as_deref().is_some_and(|e| e.contains("Macintosh 512K")), "{error:?}");
+    app.stop_all_sessions();
     let _ = std::fs::remove_dir_all(&dir);
 }

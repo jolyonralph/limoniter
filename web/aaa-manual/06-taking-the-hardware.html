@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>6. Taking the hardware · The AAA Programming Manual</title>
+  <meta name="description" content="To program the chips yourself you stop the system, and at the end you start it again as if nothing had happened.">
+  <link rel="canonical" href="https://limoniter.com/aaa-manual/06-taking-the-hardware.html">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://limoniter.com/aaa-manual/06-taking-the-hardware.html">
+  <meta property="og:site_name" content="Limoniter">
+  <meta property="og:title" content="6. Taking the hardware · The AAA Programming Manual">
+  <meta property="og:description" content="To program the chips yourself you stop the system, and at the end you start it again as if nothing had happened.">
+  <meta property="og:image" content="https://limoniter.com/images/social.png">
+  <link rel="icon" type="image/png" href="../images/icon.png">
+  <link rel="stylesheet" href="../css/style.css">
+  <script src="../js/main.js" defer></script>
+</head>
+<body>
+  <!-- Made from data/aaa-manual/06-taking-the-hardware.md by tools/make-howtocode.py. Change that file, not this one. -->
+  <a class="skip" href="#main">Skip to the content</a>
+
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="../index.html">
+        <img src="../images/icon.png" alt="" width="32" height="32">
+        <span>Limoniter</span>
+      </a>
+      <button class="menu-button" aria-expanded="false" aria-controls="nav">Menu</button>
+      <nav id="nav" class="nav">
+        <a href="../index.html#ide">IDE</a>
+        <a href="../index.html#features">Everyday work</a>
+        <a href="../index.html#retro">Older computers</a>
+        <a href="../index.html#machines">Machines</a>
+        <a href="../index.html#send">Send to device</a>
+        <a href="../index.html#screens">Screenshots</a>
+        <a href="../index.html#get">Download</a>
+        <a href="../whats-new.html">What's new</a>
+        <a href="index.html">Guide</a>
+        <a href="https://github.com/jolyonralph/limoniter" class="nav-github">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="section article guide">
+    <div class="wrap guide-layout">
+      <nav class="guide-pages" aria-label="The guide">
+        <p class="guide-pages-title">The AAA Programming Manual</p>
+        <ol>
+<li><a href="index.html">The AAA Programming Manual</a></li>
+<li><a href="01-introduction.html">1. Introduction</a></li>
+<li><a href="02-the-machine.html">2. The machine</a></li>
+<li><a href="03-a-first-program.html">3. A first program, with the system</a></li>
+<li><a href="04-drawing-and-pixels.html">4. Drawing and pixels</a></li>
+<li><a href="05-programs-for-every-amiga.html">5. Programs for every Amiga</a></li>
+<li><a href="06-taking-the-hardware.html" aria-current="page">6. Taking the hardware</a></li>
+<li><a href="07-the-display.html">7. The display</a></li>
+<li><a href="08-the-copper.html">8. The copper</a></li>
+<li><a href="09-the-blitter.html">9. The blitter</a></li>
+<li><a href="10-sprites-and-the-overlay.html">10. Sprites and the overlay</a></li>
+<li><a href="11-sound.html">11. Sound</a></li>
+<li><a href="12-genlock.html">12. Genlock</a></li>
+<li><a href="13-discs-and-disks.html">13. Discs and disks</a></li>
+<li><a href="14-the-dsp.html">14. The DSP3210</a></li>
+<li><a href="15-speed-and-timing.html">15. Speed and timing</a></li>
+<li><a href="16-converting-aa-games-and-demos.html">16. Converting AA games and demos</a></li>
+<li><a href="17-registers.html">17. Index of registers</a></li>
+<li><a href="18-calls.html">18. Index of calls</a></li>
+<li><a href="19-what-isnt-certain.html">19. What isn&#x27;t certain</a></li>
+        </ol>
+      </nav>
+      <div class="guide-page">
+        <p class="back"><a href="../index.html">‹ Limoniter</a></p>
+        <h1>6. Taking the hardware</h1>
+        <div class="article-lead">
+<p>To program the chips yourself you stop the system, and at the end you start it again as if nothing had happened. <code>examples/start.i</code> does both. Include it, and write two routines: <code>Init</code>, called once, and <code>Frame</code>, called at the start of every frame. A click ends the program.</p>
+<div class="code-block"><pre><code>	include	"aaa.i"
+	include	"start.i"
+
+Init:	...			; a5 is $DFF000 in both
+	rts
+Frame:	...
+	rts</code></pre></div>
+<p><a href="examples/ch06_start.s"><code>examples/ch06_start.s</code></a> is the least that shows something: a picture with 32 reds across and 32 greens down, and blue where the two have bits in common.</p>
+<figure class="guide-shot"><img src="images/start.png" alt="Squares of red and green in 32,768 colours" loading="lazy"></figure>
+        </div>
+<nav class="contents" aria-label="On this page">
+<ul>
+<li><a href="#what-start-i-does">What start.i does</a></li>
+<li><a href="#two-kinds-of-monitor">Two kinds of monitor</a></li>
+<li><a href="#with-no-system-at-all">With no system at all</a></li>
+<li><a href="#waiting">Waiting</a></li>
+<li><a href="#interrupts">Interrupts</a></li>
+<li><a href="#finding-what-s-wrong">Finding what's wrong</a></li>
+</ul>
+</nav>
+<h2 id="what-start-i-does">What start.i does</h2>
+<p><strong>On the way in:</strong></p>
+<ol class="steps"><li>Looks for the chips, by <code>VPOSR</code>, and leaves if they aren't there.</li><li>Opens an empty screen in the mode it wants. That sets the monitor up, and it's the cheapest way to have the system put its own display back later.</li><li><code>OwnBlitter</code> and <code>WaitBlit</code>: nobody's in the middle of a blit.</li><li><code>WaitTOF</code> twice, so that the new screen is showing.</li><li><code>Disable</code>: no interrupts, so no other tasks.</li><li>Keeps <code>DMACONR</code>, <code>DMACONRX</code> and <code>ADKCONR</code>, and turns all DMA off, by both registers.</li></ol>
+<p><strong>On the way out</strong>, the reverse, and these matter:</p>
+<ul><li>Stop the sprites, the overlay, the copper and every sound.</li><li><code>COINTREW</code> to 0, so that the blitter's finishing doesn't start your copper list again.</li><li><code>BLTPMSKX</code> to all ones. The system's blits don't set it.</li><li>The system's own copper list (<code>copinit</code>, 38 bytes into GfxBase) back in <code>COP1LCX</code>. If you've changed the kind of display it writes this itself. If you haven't, it doesn't, and the screen stays blank.</li><li>DMA on again as it was. <strong>The old register first and then the new one.</strong> The other way round, turning the old bits on puts away the new ones you've just restored.</li></ul>
+<p>If something of yours runs by itself, such as the DSP, stop that as well. Put <code>LEAVE equ 1</code> before the include and a routine <code>Leave</code> in your program.</p>
+<h2 id="two-kinds-of-monitor">Two kinds of monitor</h2>
+<p>By default the display's 640x480, at 31 kHz and 60 frames a second. <code>TELEVISION equ 1</code> before the include makes it PAL's instead: 312 lines, 15 kHz, 50 frames a second. A genlock needs that, and so may a program that was written for an older Amiga.</p>
+<h2 id="with-no-system-at-all">With no system at all</h2>
+<p><code>start.i</code> has a second way in, four bytes after the first, for a program that starts from a boot block. It sets the monitor up by itself. Limoniter's tests use it: they run these examples with no Kickstart.</p>
+<h2 id="waiting">Waiting</h2>
+<p><strong>For the next frame</strong>, clear the vertical blank's bit in <code>INTREQX</code>, and wait for it to come back:</p>
+<div class="code-block"><pre><code>WaitFrame:
+	move.w	#$0020,INTREQ(a5)
+	move.w	#$0020,INTREQ(a5)
+WaitBlank:
+	btst	#5,INTREQRX+3(a5)
+	beq	WaitBlank
+	rts</code></pre></div>
+<p>Clear it twice. A 68040 or 68060 can be looking at it before the first write has reached the chip. And clear it <em>first</em>. If you wait and then clear, a frame's work that takes too long finds the bit set already, and starts at once on the picture that's still being shown. One of these examples did, and half its disc was missing.</p>
+<p><strong>For the blitter</strong>, <code>DMACONRX</code> bit 14, in the same way as ever:</p>
+<div class="code-block"><pre><code>WaitBlitter:
+	btst	#6,DMACONRX+2(a5)
+	bne	WaitBlitter
+	rts</code></pre></div>
+<p><strong>Never by counting instructions.</strong> The next person has a 68060.</p>
+<h2 id="interrupts">Interrupts</h2>
+<p>The levels and vectors are the 68000's, and there are more things that can ask: channels 4 to 7, a channel that ran out of data, a line whose picture didn't come in time. They're all in <code>INTENAX</code> and <code>INTREQX</code>, and <a href="17-registers.html">the index</a> has their bits.</p>
+<p>On a 68030 and later the vectors are at <code>VBR</code>, which isn't always 0. Read it with <code>movec</code>, in supervisor mode, before you write a vector.</p>
+<p>An interrupt is cleared at its source, by <code>INTREQX</code>, and then the routine ends. Read the register back once before <code>rte</code>, or a fast processor may take the same one twice.</p>
+<h2 id="finding-what-s-wrong">Finding what's wrong</h2>
+<p>There's no Guru to read once the system is gone, but the built-in Amiga's debugger is outside the machine, so it works all the same. Set a breakpoint beside a line and press F9, or press <strong>Debug</strong> on the Amiga's bar.</p>
+<ul><li><strong>A crash</strong> stops on the instruction that did it, with the registers from just before. An exception that you've given a handler of your own isn't a crash.</li><li><strong>A watchpoint</strong> on a place in memory stops when it's written, and says if it was the blitter or a drive that did it, and not the processor. That finds the blit that's one row too tall.</li><li><strong>Beam, copper and blitter</strong> shows the line the beam is on, the copper's list at the instruction it's in, whether the blitter's busy, and what kind of screen the chips have been told to show.</li><li><strong>AAA's registers</strong> are there by name, those that aren't 0, with what you wrote last to those that can't be read.</li></ul>
+<p>While it's stopped the whole machine is: the beam, the sound and the DSP wait too, so a program that races the beam still wins when it goes on.</p>
+<p>---</p>
+        <nav class="pager" aria-label="Back and next">
+<a class="pager-back" href="05-programs-for-every-amiga.html"><span>Back</span>5. Programs for every Amiga</a>
+<a class="pager-next" href="07-the-display.html"><span>Next</span>7. The display</a>
+        </nav>
+      </div>
+    </div>
+  </main>
+
+  <footer class="bottom">
+    <div class="wrap bottom-inner">
+      <p><img src="../images/icon.png" alt="" width="20" height="20"> The AAA Programming Manual is CC0: copy it, change it, use it for anything. Limoniter is free software under the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>.</p>
+      <p><a href="../index.html#name">Why is it called Limoniter?</a> · <a href="https://github.com/jolyonralph/limoniter">GitHub</a> · <a href="../features.html">Full feature list</a> · <a href="../formats.html">File formats</a> · <a href="../whats-new.html">What's new</a> · <a href="../compare.html">How it compares</a></p>
+    </div>
+  </footer>
+
+  <dialog class="lightbox" aria-label="Screenshot">
+    <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    <img alt="">
+  </dialog>
+</body>
+</html>

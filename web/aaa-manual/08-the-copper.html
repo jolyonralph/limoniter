@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>8. The copper · The AAA Programming Manual</title>
+  <meta name="description" content="The copper you know is still there, and old lists run on it.">
+  <link rel="canonical" href="https://limoniter.com/aaa-manual/08-the-copper.html">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://limoniter.com/aaa-manual/08-the-copper.html">
+  <meta property="og:site_name" content="Limoniter">
+  <meta property="og:title" content="8. The copper · The AAA Programming Manual">
+  <meta property="og:description" content="The copper you know is still there, and old lists run on it.">
+  <meta property="og:image" content="https://limoniter.com/images/social.png">
+  <link rel="icon" type="image/png" href="../images/icon.png">
+  <link rel="stylesheet" href="../css/style.css">
+  <script src="../js/main.js" defer></script>
+</head>
+<body>
+  <!-- Made from data/aaa-manual/08-the-copper.md by tools/make-howtocode.py. Change that file, not this one. -->
+  <a class="skip" href="#main">Skip to the content</a>
+
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="../index.html">
+        <img src="../images/icon.png" alt="" width="32" height="32">
+        <span>Limoniter</span>
+      </a>
+      <button class="menu-button" aria-expanded="false" aria-controls="nav">Menu</button>
+      <nav id="nav" class="nav">
+        <a href="../index.html#ide">IDE</a>
+        <a href="../index.html#features">Everyday work</a>
+        <a href="../index.html#retro">Older computers</a>
+        <a href="../index.html#machines">Machines</a>
+        <a href="../index.html#send">Send to device</a>
+        <a href="../index.html#screens">Screenshots</a>
+        <a href="../index.html#get">Download</a>
+        <a href="../whats-new.html">What's new</a>
+        <a href="index.html">Guide</a>
+        <a href="https://github.com/jolyonralph/limoniter" class="nav-github">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="section article guide">
+    <div class="wrap guide-layout">
+      <nav class="guide-pages" aria-label="The guide">
+        <p class="guide-pages-title">The AAA Programming Manual</p>
+        <ol>
+<li><a href="index.html">The AAA Programming Manual</a></li>
+<li><a href="01-introduction.html">1. Introduction</a></li>
+<li><a href="02-the-machine.html">2. The machine</a></li>
+<li><a href="03-a-first-program.html">3. A first program, with the system</a></li>
+<li><a href="04-drawing-and-pixels.html">4. Drawing and pixels</a></li>
+<li><a href="05-programs-for-every-amiga.html">5. Programs for every Amiga</a></li>
+<li><a href="06-taking-the-hardware.html">6. Taking the hardware</a></li>
+<li><a href="07-the-display.html">7. The display</a></li>
+<li><a href="08-the-copper.html" aria-current="page">8. The copper</a></li>
+<li><a href="09-the-blitter.html">9. The blitter</a></li>
+<li><a href="10-sprites-and-the-overlay.html">10. Sprites and the overlay</a></li>
+<li><a href="11-sound.html">11. Sound</a></li>
+<li><a href="12-genlock.html">12. Genlock</a></li>
+<li><a href="13-discs-and-disks.html">13. Discs and disks</a></li>
+<li><a href="14-the-dsp.html">14. The DSP3210</a></li>
+<li><a href="15-speed-and-timing.html">15. Speed and timing</a></li>
+<li><a href="16-converting-aa-games-and-demos.html">16. Converting AA games and demos</a></li>
+<li><a href="17-registers.html">17. Index of registers</a></li>
+<li><a href="18-calls.html">18. Index of calls</a></li>
+<li><a href="19-what-isnt-certain.html">19. What isn&#x27;t certain</a></li>
+        </ol>
+      </nav>
+      <div class="guide-page">
+        <p class="back"><a href="../index.html">‹ Limoniter</a></p>
+        <h1>8. The copper</h1>
+        <div class="article-lead">
+<p>The copper you know is still there, and old lists run on it. There's also a new one: the same chip, with instructions of longwords, chosen by using <code>COPENX</code> in <code>DMACONX</code> and not <code>COPEN</code> in <code>DMACON</code>. <strong>They're two languages.</strong> A list for one is nonsense to the other, so use the right bit.</p>
+<p><code>aaa.i</code> has a macro for each instruction, which puts it at <code>(a0)+</code>.</p>
+        </div>
+<nav class="contents" aria-label="On this page">
+<ul>
+<li><a href="#move">MOVE</a></li>
+<li><a href="#wait-and-skip">WAIT and SKIP</a></li>
+<li><a href="#its-turn-on-the-bus">Its turn on the bus</a></li>
+<li><a href="#calling-a-list">Calling a list</a></li>
+<li><a href="#three-things-at-once">Three things at once</a></li>
+<li><a href="#what-it-may-write">What it may write</a></li>
+<li><a href="#timing">Timing</a></li>
+</ul>
+</nav>
+<h2 id="move">MOVE</h2>
+<div class="code-block"><pre><code>first   (n-1) &lt;&lt; 16 | register
+then    n longwords</code></pre></div>
+<p>One MOVE fills <code>n</code> registers, running, up to 256 of them. That's how a line can have a palette of its own:</p>
+<div class="code-block"><pre><code>	CMANY	COLORNW,16		; sixteen colours follow</code></pre></div>
+<p>For a register of 16 bits, write the word in both halves of the longword. <code>CWORD</code> does.</p>
+<h2 id="wait-and-skip">WAIT and SKIP</h2>
+<div class="code-block"><pre><code>first   line &lt;&lt; 16 | pixel | 1
+then    a mask: the bits of line and pixel that count
+        bit 31  this exact place, and no later
+        bit 15  don't wait for the blitter
+        bit 0   it's a SKIP</code></pre></div>
+<p>Lines go to 2047, and pixels by fours. <code>$07FF87FC</code> is the mask to use: all of the place, and never mind the blitter. There's no trick for lines after 255.</p>
+<p><code>CEND</code> waits for a line there isn't, as ever.</p>
+<h2 id="its-turn-on-the-bus">Its turn on the bus</h2>
+<p>The copper gets every second cycle at most, and only what's left by everything above it. That's plenty for a few MOVEs. For more, set <strong>COPPRI</strong> in <code>DMACONX</code>: it may then have every cycle. The next WAIT that ends puts that back, so set it once for each.</p>
+<p><a href="examples/ch08_colours.s"><code>examples/ch08_colours.s</code></a> fills all sixteen pens of a picture on each of 300 lines. That's 4,800 colours from a picture of four bits.</p>
+<figure class="guide-shot"><img src="images/colours.png" alt="A sheet of colours, and four bars below" loading="lazy"></figure>
+<div class="code-block"><pre><code>	CWAIT	line,0
+	CLONG	DMACONX,#SETCLRX|COPPRI
+	CMANY	COLORNW,16
+	...				; sixteen longwords</code></pre></div>
+<h2 id="calling-a-list">Calling a list</h2>
+<p>There are four lists. <code>COP1LC</code> begins the frame. <code>COPJMP2</code>, <code>3</code> and <code>4</code> go to where the other <code>COPxLC</code> point. So a list can be used again and again:</p>
+<div class="code-block"><pre><code>	CLONG	COP2LCX,a1		; where to go on, after this
+	CLONG	COP3LC,#Bar
+	CLONG	COPJMP3,#0</code></pre></div>
+<p>and <code>Bar</code> ends with a write to <code>COPJMP2</code>. The four bars in the picture are one list, called four times.</p>
+<p>For that to work, its WAITs can't have line numbers in them. That's what bit 31 and the mask are for: "pixel 12 of a line, whichever it is":</p>
+<div class="code-block"><pre><code>	move.l	#12|1,(a0)+
+	move.l	#$800087FC,(a0)+	; only the pixel counts, and only exactly</code></pre></div>
+<p><strong>Write <code>COP3LC</code> after the WAIT, and not at the top of the list.</strong> The next section says why.</p>
+<h2 id="three-things-at-once">Three things at once</h2>
+<p>The copper has levels, as a processor has interrupts:</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Level</th>
+<th scope="col">Begins when</th>
+<th scope="col">At</th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">3</th>
+<td>the frame does</td>
+<td><code>COP1LC</code></td>
+</tr>
+<tr>
+<th scope="row">2</th>
+<td>a WAIT is over</td>
+<td>where the WAIT was</td>
+</tr>
+<tr>
+<th scope="row">1</th>
+<td>the blitter's finished</td>
+<td><code>COPBLITLC</code></td>
+</tr>
+</tbody></table></div>
+<p>A higher one stops a lower one, which goes on afterwards. A WAIT doesn't sit there: it ends its level and gives the copper to whatever's below. So your picture's list and a chain of blits run side by side, and the picture always wins.</p>
+<p>Two things follow:</p>
+<ul><li><strong><code>COPPRI</code>, <code>COP3LC</code> and <code>COP4LC</code> belong to the level.</strong> When it ends, by a WAIT, they go back to what they were.</li><li>A list for the blitter ends with <code>COPRET</code>, which goes back and waits for the next blit, or with <code>COPRETC</code>, which goes back and doesn't.</li></ul>
+<p><a href="09-the-blitter.html">Chapter 9</a> uses this.</p>
+<h2 id="what-it-may-write">What it may write</h2>
+<p>Registers from <code>$080</code> to <code>$1FF</code>, <code>$280</code> to <code>$3FF</code> and from <code>$490</code> on are always allowed. The rest, the blitter's among them, need <code>COPCON</code> bit 1. The blitter's own level always may. <em>(Chosen. The document has it set whenever a level begins, but an old list can end by writing something it can't, and the machine must survive that.)</em> A list that writes what it may not is stopped until the next frame.</p>
+<h2 id="timing">Timing</h2>
+<p>On an old Amiga you know to a pixel where a MOVE lands. Here you don't. The copper shares the bus with sound, sprites, refresh and everybody, and any of them may be in front of it. So:</p>
+<ul><li>A colour changed in the middle of a line may wander by some pixels. Hide the change in the border, or use a sprite.</li><li>Never assume that so many MOVEs take so many pixels.</li><li>A WAIT near the end of a line may be over on the next.</li></ul>
+<p>What's changed in the border on one line, for the next, is as steady as it ever was.</p>
+<p>---</p>
+        <nav class="pager" aria-label="Back and next">
+<a class="pager-back" href="07-the-display.html"><span>Back</span>7. The display</a>
+<a class="pager-next" href="09-the-blitter.html"><span>Next</span>9. The blitter</a>
+        </nav>
+      </div>
+    </div>
+  </main>
+
+  <footer class="bottom">
+    <div class="wrap bottom-inner">
+      <p><img src="../images/icon.png" alt="" width="20" height="20"> The AAA Programming Manual is CC0: copy it, change it, use it for anything. Limoniter is free software under the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>.</p>
+      <p><a href="../index.html#name">Why is it called Limoniter?</a> · <a href="https://github.com/jolyonralph/limoniter">GitHub</a> · <a href="../features.html">Full feature list</a> · <a href="../formats.html">File formats</a> · <a href="../whats-new.html">What's new</a> · <a href="../compare.html">How it compares</a></p>
+    </div>
+  </footer>
+
+  <dialog class="lightbox" aria-label="Screenshot">
+    <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    <img alt="">
+  </dialog>
+</body>
+</html>

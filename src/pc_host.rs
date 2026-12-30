@@ -8,6 +8,8 @@
 use super::run_host::{Session, SessionKind};
 use super::*;
 use crate::i18n::{tf, tr};
+use crate::floppy_drives::{Act, Drive, Drives, Floppy};
+use crate::pc::fdc::{DriveKind, Geometry};
 use crate::pc::machine::{Config, Display, Model, Pc, Snapshot};
 use crate::running::{Format, Machine, Runnable};
 use std::path::PathBuf;
@@ -38,11 +40,30 @@ fn focus_id() -> egui::Id {
     egui::Id::unique("built-in-pc-screen")
 }
 
+/// Its drives, and the kinds they may be: the first is whichever the disk put in needs.
+const DRIVES: [&str; 2] = ["A", "B"];
+
+fn kinds() -> [&'static str; 5] {
+    [tr("Any"), "5.25\" DSDD", "5.25\" HD", "3.5\" DSDD", "3.5\" HD"]
+}
+
+/// Whether a drive of this kind takes a disk of this shape.
+fn suits(kind: usize, geometry: Geometry) -> bool {
+    let needs = DriveKind::for_geometry(geometry);
+    match kind {
+        1 => needs == DriveKind::Dd525,
+        2 => needs == DriveKind::Hd525,
+        3 => needs == DriveKind::Dd35,
+        4 => matches!(needs, DriveKind::Hd35 | DriveKind::Dd35),
+        _ => true,
+    }
+}
+
 /// One that's switched on.
 pub(super) struct PcRun {
     pub pc: Box<Pc>,
-    /// The floppies' names, and the file each came from.
-    labels: [Option<String>; 2],
+    /// Its floppy drives and what's in them.
+    drives: Drives,
     /// The floppy it was started with, for Restart.
     first_floppy: Vec<u8>,
     note: Option<String>,
@@ -52,6 +73,10 @@ pub(super) struct PcRun {
     /// The saved machine it is, with its lock and its hard disks' files (and their lengths) to write back to.
     saved: Option<(crate::machine_store::Saved, crate::machine_store::Lock)>,
     disk_files: Vec<(usize, PathBuf, usize)>,
+    /// The hard disk image it was started with, if it isn't a saved machine.
+    own_disk: Option<PathBuf>,
+    /// No other machine here has its disks. Let go of after they've been written.
+    _claims: Vec<crate::disk_take::Claim>,
     kept: Instant,
     /// The modifiers held, as last given to the PC.
     shift: bool,
@@ -68,6 +93,15 @@ pub(super) struct PcRun {
 }
 
 impl PcRun {
+    /// Lets go of the mouse and keys before it's drawn in another window.
+    pub(super) fn leave_window(&mut self, ctx: &Context) {
+        self.let_go(ctx);
+    }
+
+    pub(super) fn holds_mouse(&self) -> bool {
+        self.mouse_held
+    }
+
     /// The PC alone, for tests.
     #[cfg(test)]
     pub(super) fn take_pc(&mut self) -> Box<Pc> {
@@ -75,13 +109,18 @@ impl PcRun {
     }
 
     /// A PC for a program: which model and memory from the saved machine or the person's choice, the floppy made,
-    /// and the saved machine's hard disks on it.
-    pub(super) fn start(run: &Runnable, saved: Option<crate::machine_store::Saved>, speaker: Option<crate::speaker::Speaker>) -> Result<PcRun, String> {
-        takes(run)?;
+    /// and the saved machine's hard disks on it, or one of the person's own, which it starts from with no floppy.
+    pub(super) fn start(run: &Runnable, saved: Option<crate::machine_store::Saved>, own_disk: Option<PathBuf>, speaker: Option<crate::speaker::Speaker>) -> Result<PcRun, String> {
+        if own_disk.is_none() {
+            takes(run)?;
+        }
         let lock = saved.as_ref().map(crate::machine_store::Lock::acquire).transpose()?;
         let chosen = crate::pc_roms::chosen();
         let setting = |key: &str| saved.as_ref().and_then(|s| s.setting(key).map(str::to_string));
         let model = setting("model").and_then(|m| Model::from_id(&m)).or(chosen.model).unwrap_or(Model::Ibm5160);
+        // The PCjr has nowhere for a hard disk.
+        let instead = own_disk.is_some() && model == Model::Pcjr;
+        let model = if instead { Model::Ibm5160 } else { model };
         let mut config = Config::new(model);
         config.roms = if setting("roms").as_deref() == Some("own") { crate::pc::machine::Roms::Own } else { chosen.roms_for(model) };
         config.composite = match setting("composite").as_deref() {
@@ -106,7 +145,11 @@ impl PcRun {
         let rate = config.sample_rate;
         let blaster = crate::pc::blaster::Settings::default();
         let environment = cards.iter().any(|c| c == "blaster").then(|| blaster.blaster());
-        let (floppy, note) = floppy_for(run, chosen.dos_disk.as_deref(), environment.as_deref())?;
+        let (floppy, note) = if own_disk.is_some() {
+            (Vec::new(), instead.then(|| tr("The PCjr has nowhere for a hard disk, so this is an IBM XT.").to_string()))
+        } else {
+            floppy_for(run, chosen.dos_disk.as_deref(), environment.as_deref())?
+        };
         let mut pc = Box::new(Pc::new(config));
         for card in &cards {
             match card.as_str() {
@@ -116,27 +159,34 @@ impl PcRun {
                 _ => {}
             }
         }
-        if !pc.insert_floppy(0, floppy.clone(), false) {
+        let kept = if chosen.drives.is_empty() { vec![Some(0); 2] } else { chosen.drives.clone() };
+        let mut drives = Drives { all: kept.into_iter().chain([None, None]).take(2).map(|kind| kind.map(|kind| Drive { kind, ..Drive::default() })).collect(), added: false };
+        let first = drives.all[0].get_or_insert_default();
+        // A drive that doesn't take the disk it's started with gives way to one that does.
+        if Geometry::from_size(floppy.len()).is_some_and(|shape| !suits(first.kind, shape)) {
+            first.kind = 0;
+        }
+        if !floppy.is_empty() {
+            drives.put(0, Floppy::loose(run.name.clone(), std::sync::Arc::new(floppy.clone())));
+        }
+        pc.set_floppies(drives.there().len() as u8);
+        if !floppy.is_empty() && !pc.insert_floppy(0, floppy.clone(), false) {
             return Err(tr("The built-in PC's drives don't take a floppy of that size.").into());
         }
-        let mut disk_files = Vec::new();
-        if let Some(saved) = &saved {
-            for (unit, path) in saved.disk_paths().into_iter().take(2).enumerate() {
-                let bytes = std::fs::read(&path).map_err(|e| tf!("{} couldn't be read: {e}", path.display()))?;
-                let length = bytes.len();
-                let geometry = crate::hard_disk::FileDisk::open(&path, false).ok().map(|d| {
-                    use crate::hard_disk::BlockDisk;
-                    let (c, h, s) = d.geometry();
-                    crate::pc::hdc::HdGeometry { cylinders: c.min(1024) as u16, heads: h as u8, sectors: s as u8 }
-                });
-                let disk = crate::pc::hdc::HardDisk::from_image(bytes, geometry).ok_or_else(|| tf!("{} isn't a hard disk the PC can use.", path.display()))?;
-                pc.attach_hard_disk(unit, disk);
-                disk_files.push((unit, path, length));
-            }
+        let (mut disk_files, mut claims) = (Vec::new(), Vec::new());
+        let disks = saved.as_ref().map(|saved| saved.disk_paths()).or_else(|| own_disk.clone().map(|disk| vec![disk])).unwrap_or_default();
+        for (unit, path) in disks.into_iter().take(2).enumerate() {
+            claims.push(crate::disk_take::Claim::on(&path)?);
+            let bytes = std::fs::read(&path).map_err(|e| tf!("{} couldn't be read: {e}", path.display()))?;
+            let length = bytes.len();
+            let geometry = crate::pc::hdc::HdGeometry::of_image(&bytes);
+            let disk = crate::pc::hdc::HardDisk::from_image(bytes, geometry).ok_or_else(|| tf!("{} isn't a hard disk the PC can use.", path.display()))?;
+            pc.attach_hard_disk(unit, disk);
+            disk_files.push((unit, path, length));
         }
         Ok(PcRun {
             pc,
-            labels: [Some(run.name.clone()), None],
+            drives,
             first_floppy: floppy,
             note,
             speaker,
@@ -144,6 +194,8 @@ impl PcRun {
             snapshot: None,
             saved: saved.zip(lock),
             disk_files,
+            own_disk,
+            _claims: claims,
             kept: Instant::now(),
             shift: false,
             ctrl: false,
@@ -158,9 +210,69 @@ impl PcRun {
         })
     }
 
-    /// The floppies in its two drives, by name, for the Machines panel.
-    pub(super) fn floppy_labels(&self) -> [Option<String>; 2] {
-        self.labels.clone()
+    /// Its drives' names and the floppies in them, for the Machines panel.
+    pub(super) fn floppy_labels(&self) -> Vec<(String, Option<String>)> {
+        self.drives.there().into_iter().map(|(n, disk)| (format!("{}:", DRIVES[n]), disk)).collect()
+    }
+
+    /// Puts a disk in a drive, or says why it can't be.
+    fn put(&mut self, n: usize, disk: Floppy) -> Result<(), String> {
+        let shape = Geometry::from_size(disk.bytes.len()).ok_or_else(|| tr("The built-in PC's drives don't take a floppy of that size."))?;
+        let kind = self.drives.kinds()[n].ok_or_else(|| tr("There's no such drive."))?;
+        if !suits(kind, shape) {
+            return Err(tf!("{} is a {}K disk, which a {} drive doesn't take: change {}:'s kind under DISKS.", disk.name, shape.bytes() / 1024, kinds()[kind], DRIVES[n]));
+        }
+        self.pc.insert_floppy(n, disk.bytes.to_vec(), false);
+        self.drives.put(n, disk);
+        Ok(())
+    }
+
+    /// Takes a disk out, with what the PC has written to it: that's on the disk that goes back in, not in its file.
+    fn eject(&mut self, n: usize) {
+        if let Some(out) = self.pc.eject_floppy(n)
+            && out.dirty
+            && let Some(Some(Drive { disk: Some(disk), .. })) = self.drives.all.get_mut(n)
+        {
+            *disk = Floppy::loose(std::mem::take(&mut disk.name), std::sync::Arc::new(out.data));
+        }
+        self.drives.take_out(n);
+    }
+
+    /// What the box of drives asked for, but for choosing a disk.
+    fn drive_act(&mut self, n: usize, act: Act) -> Result<(), String> {
+        match act {
+            Act::Add => {
+                self.drives.all[n] = Some(Drive::default());
+                self.drives.added = true;
+            }
+            Act::Disconnect => {
+                self.eject(n);
+                self.drives.all[n] = None;
+            }
+            Act::Kind(kind) => {
+                let shape = self.pc.floppy(n).map(|disk| disk.geometry);
+                if shape.is_some_and(|shape| !suits(kind, shape)) {
+                    self.eject(n);
+                }
+                if let Some(Some(drive)) = self.drives.all.get_mut(n) {
+                    drive.kind = kind;
+                }
+            }
+            Act::Reinsert => {
+                self.eject(n);
+                if let Some(disk) = self.drives.all[n].as_ref().and_then(|drive| drive.last.as_ref()).map(Floppy::again) {
+                    self.put(n, disk)?;
+                }
+            }
+            Act::Eject => self.eject(n),
+            Act::Reset => {
+                self.drives.added = false;
+                self.pc.ctrl_alt_del();
+            }
+            Act::Insert | Act::New(_) | Act::CdInsert | Act::CdReinsert | Act::CdEject | Act::CdHost(_) => {}
+        }
+        self.pc.set_floppies(self.drives.there().len() as u8);
+        Ok(())
     }
 
     /// Whether it's a saved machine, whose hard disks it has open.
@@ -168,13 +280,10 @@ impl PcRun {
         self.saved.is_some()
     }
 
-    /// Puts a floppy dropped on it in the Machines panel in a drive. False if the drives don't take its size.
-    pub(super) fn insert_dropped(&mut self, drive: usize, name: &str, bytes: Vec<u8>) -> bool {
-        if drive > 1 || !self.pc.insert_floppy(drive, bytes, false) {
-            return false;
-        }
-        self.labels[drive] = Some(name.to_string());
-        true
+    /// Puts a floppy dropped on it in the Machines panel in a drive, counting those that are there.
+    pub(super) fn insert(&mut self, drive: usize, name: &str, bytes: Vec<u8>) -> Result<(), String> {
+        let (n, _) = self.drives.there().into_iter().nth(drive).ok_or_else(|| tr("There's no such drive."))?;
+        self.put(n, Floppy::loose(name, std::sync::Arc::new(bytes)))
     }
 
     pub(super) fn heard(&self) -> bool {
@@ -189,10 +298,8 @@ impl PcRun {
     fn keep_disks(&mut self) -> Result<(), String> {
         for (unit, path, length) in &self.disk_files {
             let Some(hdc) = self.pc.board_mut().hdc.as_mut() else { continue };
-            let Some(disk) = hdc.disks[*unit].as_mut().filter(|d| d.dirty) else { continue };
-            let bytes = &disk.data[..(*length).min(disk.data.len())];
-            std::fs::write(path, bytes).map_err(|e| tf!("{} couldn't be written: {e}", path.display()))?;
-            disk.dirty = false;
+            let Some(disk) = hdc.disks[*unit].as_mut().filter(|d| !d.changed.is_empty()) else { continue };
+            std::fs::OpenOptions::new().write(true).open(path).and_then(|mut file| disk.keep(&mut file, *length)).map_err(|e| tf!("{} couldn't be written: {e}", path.display()))?;
         }
         Ok(())
     }
@@ -349,11 +456,47 @@ impl Limoniter {
     }
 
     pub(super) fn run_pc_with(&mut self, run: Runnable, saved: Option<crate::machine_store::Saved>) -> Result<(), String> {
+        self.start_built_in_pc(run, saved, None)
+    }
+
+    /// F9 or Run on with a PC's hard disk image in front: a PC starts from it, with nothing in its drives. The first
+    /// time it's asked whether the PC may write to it. False if it isn't one, or a program on it has been chosen.
+    pub(super) fn run_pc_hard_disk(&mut self) -> bool {
+        let Some(path) = self.pc_hard_disk_in_front() else { return false };
+        if self.docs[self.active].is_modified() {
+            self.message("Run on machine", tr("Save the hard disk's changes first: the PC reads it from its file.").into());
+        } else if let Err(why) = crate::disk_take::pc_starts(&path) {
+            self.message("Run on machine", why);
+        } else {
+            self.start_or_ask_about(path, true);
+        }
+        true
+    }
+
+    /// The PC hard disk image in front, unless a program on it was chosen, which runs by itself. One of DOS's own files
+    /// isn't a program.
+    pub(super) fn pc_hard_disk_in_front(&self) -> Option<PathBuf> {
+        let doc = self.docs.get(self.active)?;
+        let path = doc.path.clone().filter(|path| crate::disk_take::is_pc_disk(path))?;
+        let program = doc.browser.as_ref().filter(|browser| browser.file_picked()).and_then(|browser| browser.selected_file()).and_then(Result::ok);
+        (!program.is_some_and(|(name, bytes)| !super::run_host::is_dos_system_file(&name) && Runnable::from_file(&name, bytes).is_some())).then_some(path)
+    }
+
+    pub(super) fn start_pc_hard_disk(&mut self, path: &std::path::Path) {
+        let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let run = Runnable { machine: Machine::Pc, format: Format::Img, name: name.clone(), bytes: std::sync::Arc::default() };
+        match self.start_built_in_pc(run, None, Some(path.to_path_buf())) {
+            Ok(()) => self.running.note = Some((tf!("Running {name} on {}", tr(TARGET_NAME)), Instant::now())),
+            Err(why) => self.message("Run on machine", why),
+        }
+    }
+
+    pub(super) fn start_built_in_pc(&mut self, run: Runnable, saved: Option<crate::machine_store::Saved>, own_disk: Option<PathBuf>) -> Result<(), String> {
         let doc_id = self.docs[self.active].id;
         // The old one goes first, so its lock and disks are let go before they're taken again.
         self.running.sessions.retain(|s| !matches!(s.kind, SessionKind::Pc { doc_id: d, .. } if d == doc_id));
         let name = saved.as_ref().map(|s| s.name.clone());
-        let machine = PcRun::start(&run, saved, self.speaker())?;
+        let machine = PcRun::start(&run, saved, own_disk, self.speaker())?;
         if let (Some(name), Some(store)) = (name, crate::machine_store::Store::standard()) {
             store.touch(&name);
         }
@@ -391,7 +534,7 @@ impl Limoniter {
         }
         let mut stop = false;
         let mut restart = false;
-        let mut insert: Option<usize> = None;
+        let mut disks = None;
         let mut hold = false;
         let (mut pick_roms, mut pick_dos, mut restart_as) = (false, false, false);
         let focused = ctx.memory(|m| m.has_focus(focus_id));
@@ -403,6 +546,7 @@ impl Limoniter {
                     if crate::access::called(ui.add(Button::new(RichText::new(tr("\u{D7}")).color(theme::text_dim())).frame(false)), "Switch it off").on_hover_text(tr("Switch it off")).clicked() {
                         stop = true;
                     }
+                    crate::full_screen::button(ui);
                     if ui.small_button(tr("Restart")).on_hover_text(tr("Switches it off and on with the floppy it was started with")).clicked() {
                         restart = true;
                     }
@@ -421,17 +565,9 @@ impl Limoniter {
             });
             ui.separator();
             ui.horizontal_wrapped(|ui| {
-                for drive in 0..2 {
-                    let letter = if drive == 0 { "A" } else { "B" };
-                    let what = on.labels[drive].clone().filter(|_| on.pc.floppy(drive).is_some()).unwrap_or_else(|| tr("empty").into());
-                    ui.label(RichText::new(format!("{letter}: {what}")).size(12.0).color(theme::text_dim()));
-                    if ui.small_button(tr("Insert\u{2026}")).clicked() {
-                        insert = Some(drive);
-                    }
-                    if on.pc.floppy(drive).is_some() && ui.small_button(tr("Eject")).clicked() {
-                        on.pc.eject_floppy(drive);
-                        on.labels[drive] = None;
-                    }
+                disks = crate::floppy_drives::button(ui, &DRIVES, &kinds(), &on.drives, &[], None);
+                for (name, disk) in on.floppy_labels() {
+                    ui.label(RichText::new(format!("{name} {}", disk.unwrap_or_else(|| tr("empty").into()))).size(12.0).color(theme::text_dim()));
                 }
                 if ui.small_button(tr("Save state")).on_hover_text(tr("Keeps the machine as it is now, to go back to")).clicked() {
                     on.snapshot = Some(Box::new(on.pc.snapshot()));
@@ -538,28 +674,30 @@ impl Limoniter {
                     ui.add_space((ui.available_width() - size.x).max(0.0) / 2.0);
                     ui.allocate_exact_size(size, egui::Sense::hover()).0
                 }).inner;
-                let response = ui.interact(rect, focus_id, egui::Sense::click());
-                crate::access::named(&response, egui::Role::Canvas, tr("The PC's screen: typing goes to it while it has the keyboard"));
-                if let Some(texture) = texture {
-                    ui.painter().image(texture.id(), rect, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
-                }
-                let hold_now = std::mem::take(&mut hold);
-                if response.clicked() || hold_now {
-                    response.request_focus();
-                }
-                if on.mouse_held {
-                    // Held, the pointer can be anywhere as it clicks, and a click elsewhere takes the keyboard away.
-                    if hold_now {
-                        ui.ctx().send_viewport_cmd(egui::ViewportCommand::CursorPosition(rect.center()));
-                        super::arc_host::hold_mouse(ui.ctx(), true);
+                crate::full_screen::Screen::new(focus_id).show(ui, rect, |ui, rect, _| {
+                    let response = ui.interact(rect, focus_id, egui::Sense::click());
+                    crate::access::named(&response, egui::Role::Canvas, tr("The PC's screen: typing goes to it while it has the keyboard"));
+                    if let Some(texture) = texture {
+                        ui.painter().image(texture.id(), rect, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
                     }
-                    response.request_focus();
-                    ui.ctx().set_cursor_icon(egui::CursorIcon::None);
-                }
-                if focused {
-                    ui.painter().rect_stroke(rect, 0.0, egui::Stroke::new(2.0, theme::accent()), egui::StrokeKind::Outside);
-                    ui.memory_mut(|m| m.set_focus_lock_filter(focus_id, egui::EventFilter { tab: true, horizontal_arrows: true, vertical_arrows: true, escape: true }));
-                }
+                    let hold_now = std::mem::take(&mut hold);
+                    if response.clicked() || hold_now {
+                        response.request_focus();
+                    }
+                    if on.mouse_held {
+                        // Held, the pointer can be anywhere as it clicks, and a click elsewhere takes the keyboard away.
+                        if hold_now {
+                            ui.ctx().send_viewport_cmd(egui::ViewportCommand::CursorPosition(rect.center()));
+                            super::arc_host::hold_mouse(ui.ctx(), true);
+                        }
+                        response.request_focus();
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::None);
+                    }
+                    if focused {
+                        crate::full_screen::ring(ui, rect);
+                        ui.memory_mut(|m| m.set_focus_lock_filter(focus_id, egui::EventFilter { tab: true, horizontal_arrows: true, vertical_arrows: true, escape: true }));
+                    }
+                });
                 let words = if on.mouse_held { tr("The PC has the mouse and every key: press F12 to let the mouse go.") } else if focused { tr("Every key is the PC's while its screen has the keyboard; click elsewhere to give it back.") } else { tr("Click the screen to type on the PC.") };
                 ui.add(egui::Label::new(RichText::new(words).color(theme::text_faint()).size(12.0)).wrap());
                 if on.debugger {
@@ -572,19 +710,17 @@ impl Limoniter {
         if !on.pc.paused {
             ctx.request_repaint_after(Duration::from_millis(15));
         }
-        if let Some(drive) = insert
-            && let Some(path) = crate::sys_dialogs::file_dialog().set_title(tr("A floppy for the PC")).add_filter(tr("PC floppy"), &["img", "ima", "dsk", "vfd"]).pick_file()
-        {
-            match std::fs::read(&path) {
-                Ok(bytes) => {
-                    if on.pc.insert_floppy(drive, bytes, false) {
-                        on.labels[drive] = path.file_name().map(|n| n.to_string_lossy().into_owned());
-                    } else {
-                        *error = Some(tr("The built-in PC's drives don't take a floppy of that size.").into());
-                    }
+        match disks {
+            Some((n, Act::Insert)) => {
+                if let Some(path) = crate::sys_dialogs::file_dialog().set_title(tr("A floppy for the PC")).add_filter(tr("PC floppy"), &["img", "ima", "dsk", "vfd"]).pick_file() {
+                    *error = Floppy::read(path).and_then(|disk| on.put(n, disk)).err();
                 }
-                Err(e) => *error = Some(tf!("{} couldn't be read: {e}", path.display())),
             }
+            Some((n, act)) => {
+                *error = on.drive_act(n, act).err();
+                crate::pc_roms::change(|c| c.drives = on.drives.kinds());
+            }
+            None => {}
         }
         if pick_roms
             && let Some(picked) = crate::sys_dialogs::file_dialog().set_title(tr("Your PC's ROMs")).pick_files()
@@ -601,8 +737,12 @@ impl Limoniter {
         }
         if restart {
             let floppy = on.first_floppy.clone();
-            on.pc.eject_floppy(0);
-            on.pc.insert_floppy(0, floppy, false);
+            on.eject(0);
+            if !floppy.is_empty() {
+                let first = Floppy::loose(file.clone(), std::sync::Arc::new(floppy));
+                *error = on.put(0, first).err();
+            }
+            on.drives.added = false;
             on.pc.reset();
         }
         if stop {
@@ -611,12 +751,12 @@ impl Limoniter {
         }
         if restart_as {
             // Another model, or other ROMs: a new machine on the same program.
-            let (run, saved) = match &self.running.sessions[index].kind {
-                SessionKind::Pc { run, machine, .. } => ((**run).clone(), machine.saved.as_ref().map(|s| s.0.clone())),
+            let (run, saved, own_disk) = match &self.running.sessions[index].kind {
+                SessionKind::Pc { run, machine, .. } => ((**run).clone(), machine.saved.as_ref().map(|s| s.0.clone()), machine.own_disk.clone()),
                 _ => return,
             };
             self.running.sessions.remove(index);
-            if let Err(problem) = self.run_pc_with(run, saved) {
+            if let Err(problem) = self.start_built_in_pc(run, saved, own_disk) {
                 self.message("Built-in PC", problem);
             }
         }
@@ -720,10 +860,104 @@ mod tests {
     }
 
     #[test]
+    fn its_drives_take_the_disks_of_their_kind_and_give_back_what_was_written() {
+        let run = Runnable { machine: Machine::Pc, format: Format::Com, name: "HI.COM".into(), bytes: std::sync::Arc::new(vec![0xC3]) };
+        let mut on = PcRun::start(&run, None, None, None).unwrap();
+        assert_eq!(on.floppy_labels().len(), 2);
+        let disk = |name: &str, length: usize| Floppy::loose(name, std::sync::Arc::new(vec![0; length]));
+        on.drive_act(1, Act::Kind(3)).unwrap();
+        assert!(on.put(1, disk("BIG.IMG", 1_474_560)).unwrap_err().contains("1440K"));
+        on.put(1, disk("SMALL.IMG", 737_280)).unwrap();
+        on.drive_act(1, Act::Kind(4)).unwrap();
+        assert!(on.pc.floppy(1).is_some(), "a high-density drive takes both");
+        // What the PC wrote is on the disk when it goes back in.
+        let there = on.pc.board_mut().fdc.drives[1].disk.as_mut().unwrap();
+        there.data[5] = 9;
+        there.dirty = true;
+        on.drive_act(1, Act::Reinsert).unwrap();
+        assert_eq!(on.pc.floppy(1).unwrap().data[5], 9);
+        on.drive_act(1, Act::Kind(1)).unwrap();
+        assert!(on.pc.floppy(1).is_none(), "a 5.25-inch drive can't keep it");
+        on.drive_act(1, Act::Disconnect).unwrap();
+        assert_eq!(on.floppy_labels().len(), 1);
+    }
+
+    #[test]
     fn a_com_with_no_dos_goes_on_the_loaders_floppy() {
         let run = Runnable { machine: Machine::Pc, format: Format::Com, name: "hello.com".into(), bytes: std::sync::Arc::new(vec![0xCD, 0x20]) };
         let (disk, note) = floppy_for(&run, None, None).unwrap();
         assert_eq!(disk.len(), 368_640);
         assert!(note.is_some());
+    }
+
+    #[test]
+    fn f9_on_a_hard_disk_asks_once_then_starts_a_pc_from_it_and_keeps_what_it_writes() {
+        let dir = std::env::temp_dir().join(format!("limoniter-f9-pc-hd-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("work.img");
+        crate::hard_disk::make_pc(&path, 10, crate::hard_disk::PcDisk::Dos331, "WORK").unwrap();
+        // Its boot sector says a word and writes the sector after the partition table.
+        let code = "
+        bits 16
+        cpu 8086
+        org 7C00h
+        xor ax,ax
+        mov ds,ax
+        mov es,ax
+        mov bx,7C00h
+        mov ax,0301h
+        mov cx,0002h
+        mov dx,0080h
+        int 13h
+        mov al,'K'
+        jnc say
+        mov al,'N'
+say:    mov ah,0Eh
+        mov bx,7
+        int 10h
+stop:   jmp stop
+";
+        let made = crate::hard_disk::assemble(code, 0x7C00, 448).unwrap();
+        let mut image = std::fs::read(&path).unwrap();
+        let boot = 63 * 512;
+        image[boot..boot + made.len()].copy_from_slice(&made);
+        std::fs::write(&path, &image).unwrap();
+        // The same with nothing marked to start from, and a floppy, which isn't a hard disk.
+        let (quiet, floppy) = (dir.join("quiet.img"), dir.join("floppy.img"));
+        let mut unmarked = image.clone();
+        unmarked[446] = 0;
+        std::fs::write(&quiet, unmarked).unwrap();
+        std::fs::write(&floppy, &image[..360 * 1024]).unwrap();
+        assert!(crate::disk_take::is_pc_disk(&path) && crate::disk_take::is_pc_disk(&quiet) && !crate::disk_take::is_pc_disk(&floppy) && !crate::disk_take::is_amiga_disk(&path));
+
+        let (mut app, ctx) = super::super::tests::app_with("");
+        assert!(app.open_path(&path));
+        app.run_on_machine();
+        assert!(app.running.asked_disk.is_some() && app.running.sessions.is_empty(), "it asks first");
+        app.running.asked_disk = None;
+        crate::disk_take::allow(&path);
+        app.run_on_machine();
+        let SessionKind::Pc { machine: on, .. } = &mut app.running.sessions.last_mut().expect("a PC").kind else { panic!("a PC") };
+        assert!(on.floppy_labels().iter().all(|(_, disk)| disk.is_none()));
+        for _ in 0..3000 {
+            on.pc.frame();
+            if on.pc.hard_disk(0).is_some_and(|disk| !disk.changed.is_empty()) {
+                break;
+            }
+        }
+        // While it runs, no other machine takes the disk.
+        assert!(crate::disk_take::Claim::on(&path).is_err());
+        app.running.sessions.clear();
+        assert!(crate::disk_take::Claim::on(&path).is_ok());
+        let after = std::fs::read(&path).unwrap();
+        assert_eq!(&after[512..512 + made.len()], &made[..]);
+        assert!(after.len() == image.len() && after[..512] == image[..512] && after[1024..] == image[1024..]);
+
+        assert!(app.open_path(&quiet));
+        app.run_on_machine();
+        assert!(app.running.asked_disk.is_none() && matches!(&app.dialog, Dialog::Message { body, .. } if body.contains("no partition marked")));
+        drop(ctx);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -59,6 +59,7 @@ pub struct Via {
     ca1_in: bool,
     ca2_in: bool,
     cb1_in: bool,
+    cb2_in: bool,
 }
 
 impl Default for Via {
@@ -90,6 +91,7 @@ impl Default for Via {
             ca1_in: false,
             ca2_in: false,
             cb1_in: false,
+            cb2_in: false,
         }
     }
 }
@@ -145,6 +147,14 @@ impl Via {
             self.flag(IFR_CB1);
         }
         self.cb1_in = level;
+    }
+
+    /// CB2's level from outside, flagged on its edge (PCR bit 6) while it's an input (PCR bit 7 clear).
+    pub fn set_cb2(&mut self, level: bool) {
+        if self.pcr & 0x80 == 0 && level != self.cb2_in && level == (self.pcr & 0x40 != 0) {
+            self.flag(IFR_CB2);
+        }
+        self.cb2_in = level;
     }
 
     /// A change of the clock that something outside gives on CB1 to the shift register, with what it has on CB2: shifting in

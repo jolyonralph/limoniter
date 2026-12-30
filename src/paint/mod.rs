@@ -3,6 +3,7 @@
 //! so everything is plain data and functions that can be tested without a window.
 #![allow(dead_code)]
 
+pub mod aaa_pack;
 pub mod aids;
 pub mod brush;
 pub mod banks;

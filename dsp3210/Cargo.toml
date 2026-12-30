@@ -1,0 +1,10 @@
+[package]
+name = "limoniter-dsp3210"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "AT&T's DSP3210 signal processor and an assembler for it, for Limoniter's Amiga 5000."
+
+[dependencies]
+limoniter-kept = { path = "../kept" }

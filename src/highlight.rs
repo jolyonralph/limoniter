@@ -121,7 +121,7 @@ pub const SCHEMES: [EmbeddedThemeName; 29] = [
 ];
 
 /// Grammars written for Limoniter, added to the ones from two-face.
-const OWN_GRAMMARS: [(&str, &str); 59] = [
+const OWN_GRAMMARS: [(&str, &str); 60] = [
     (OBEY, include_str!("../data/syntaxes/obey.sublime-syntax")),
     (ASM_BEEBASM, include_str!("../data/syntaxes/assembly-beebasm.sublime-syntax")),
     (BASIC_BBC, include_str!("../data/syntaxes/basic-bbc.sublime-syntax")),
@@ -133,6 +133,7 @@ const OWN_GRAMMARS: [(&str, &str); 59] = [
     (ASM_Z80, include_str!("../data/syntaxes/assembly-z80.sublime-syntax")),
     (ASM_SM83, include_str!("../data/syntaxes/assembly-sm83.sublime-syntax")),
     (ASM_SPC700, include_str!("../data/syntaxes/assembly-spc700.sublime-syntax")),
+    (ASM_DSP3210, include_str!("../data/syntaxes/assembly-dsp3210.sublime-syntax")),
     (ASM_HLASM, include_str!("../data/syntaxes/assembly-hlasm.sublime-syntax")),
     (COBOL, include_str!("../data/syntaxes/cobol.sublime-syntax")),
     (JCL, include_str!("../data/syntaxes/jcl.sublime-syntax")),
@@ -210,6 +211,7 @@ pub const BASIC_BBC: &str = "BASIC (BBC BASIC)";
 const ASM_Z80: &str = "Assembly Z80";
 pub const ASM_SM83: &str = "Assembly SM83 (Game Boy)";
 pub const ASM_SPC700: &str = "Assembly SPC700 (SNES sound)";
+pub const ASM_DSP3210: &str = "Assembly DSP3210 (AT&T)";
 const ASM_80X86: &str = "Assembly 80x86";
 const ASM_HLASM: &str = "Assembly HLASM";
 const ASM_6809: &str = "Assembly 6809";
@@ -704,6 +706,10 @@ impl Engine {
         // Most .inf files are Windows setup files, left to the INI grammar; one that reads as Inform 6 is Inform.
         if extension.as_deref() == Some("inf") && looks_like_inform(sample) {
             return self.syntaxes.syntaxes().iter().position(|s| s.name == INFORM6);
+        }
+        // Visual C++ 6 called its projects .dsp too: settings, with # for comments.
+        if extension.as_deref() == Some("dsp") && sample.first().is_some_and(|line| line.starts_with("# Microsoft Developer Studio")) {
+            return self.syntaxes.syntaxes().iter().position(|s| s.name == "INI");
         }
         // A PICO-8 cart is mostly its Lua code (its data, after, is plain hex either way).
         if extension.as_deref() == Some("p8") {
@@ -1480,6 +1486,21 @@ mod tests {
         for name in [ASM_680X0, ASM_6502, ASM_Z80] {
             assert!(engine.names().iter().any(|(listed, _)| listed == name), "{name} is in the menu");
         }
+    }
+
+    /// The DSP3210's: C's comments, the registers, and labels. Visual C++ 6's projects had the same ending.
+    #[test]
+    fn the_dsp3210s_source_is_coloured() {
+        let engine = test_engine();
+        assert_eq!(engine.name_of(syntax_for("rings.dsp").unwrap()), ASM_DSP3210);
+        let project = engine.detect_with_sample(Some(Path::new("game.dsp")), &["# Microsoft Developer Studio Project File - Name=\"game\"".into()]).unwrap();
+        assert_eq!(engine.name_of(project), "INI");
+        let (colours, buffer) = assembler_colours("rings.dsp", &["round: *r3++ = a0 = float32(*r1) // done", "    if(r1-- >= 0) pcgoto round; r2 = 0x20"]);
+        let comment = colour_of_word(&colours, &buffer, 0, "done");
+        assert_ne!(colour_of_word(&colours, &buffer, 0, "round"), comment);
+        assert_ne!(colour_of_word(&colours, &buffer, 0, "float32"), colour_of_word(&colours, &buffer, 0, "r1"));
+        assert_ne!(colour_of_word(&colours, &buffer, 1, "pcgoto"), colour_of_word(&colours, &buffer, 1, "0x20"));
+        assert_ne!(colour_of_word(&colours, &buffer, 1, "r2"), comment);
     }
 
     /// The teaching machines' source: the Baby's, EDSAC's tape and PAL each know their comments from their

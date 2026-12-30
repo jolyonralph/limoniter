@@ -809,7 +809,8 @@ impl Limoniter {
 
     /// The debugging keys, taken first while a session runs.
     pub(super) fn debug_keys(&mut self, ctx: &Context) {
-        if self.debugging.as_ref().is_none_or(|d| d.state == State::Ended) {
+        let dap = self.debugging.as_ref().is_some_and(|d| d.state != State::Ended);
+        if !dap && !self.amiga_debug_stopped() {
             return;
         }
         // The keys are the ones in the Keyboard shortcuts box (F5, Shift+F5 and so on until changed). A key with more
@@ -821,8 +822,12 @@ impl Limoniter {
             .collect();
         keys.sort_by_key(|(stroke, _)| (!stroke.shift, !stroke.alt, !stroke.ctrl));
         for (stroke, what) in keys {
-            if ctx.input_mut(|i| i.consume_key(stroke.modifiers(), stroke.key)) {
-                self.debug_control(what);
+            if (dap || matches!(what, "continue" | "next" | "stepIn")) && ctx.input_mut(|i| i.consume_key(stroke.modifiers(), stroke.key)) {
+                if dap {
+                    self.debug_control(what);
+                } else {
+                    self.amiga_debug_key(what);
+                }
             }
         }
     }

@@ -16,6 +16,8 @@ pub enum Kind {
     /// Amiga HAM6 and HAM8: colours, shown as the Amiga's hold-and-modify makes them (a later step).
     Ham6,
     Ham8,
+    /// AAA's: ten planes, so that a pixel changes all eight bits of a gun.
+    Ham10,
     TrueColour,
 }
 
@@ -321,27 +323,29 @@ fn amiga_icons() -> Vec<Format> {
     v
 }
 
-/// The Amiga's two chip sets as machines of their own: what each can show, and so how deep a picture may be.
+/// The Amiga's chip sets as machines of their own: what each can show, and so how deep a picture may be.
 fn amiga() -> Vec<Format> {
     use crate::amiga_planar::Resolution::{Hires, Lores, SuperHires};
     let mut v = Vec::new();
     // `planes` is the most bitplanes a mode has; a mode of fixed depth (HAM, Extra Halfbrite) gives 0 for `choose`.
     let mut add = |group: &'static str, id: &'static str, name: &'static str, (w, h): (usize, usize), planes: u8, kind: Kind, aspect: f32, choose: bool| {
-        let aga = group == "Amiga AGA";
+        let old = group == "Amiga OCS/ECS";
         let colours = match kind {
             Kind::HalfBright => 32,
             Kind::Ham6 => 16,
             Kind::Ham8 => 64,
+            Kind::Ham10 => 256,
+            Kind::TrueColour => 32,
             _ => 1 << planes,
         };
-        let mut f = base(id, group, name, w, h, colours, if aga { 8 } else { 4 });
+        let mut f = base(id, group, name, w, h, colours, if old { 4 } else { 8 });
         f.kind = kind;
         f.aspect = aspect;
         f.planes = planes;
         f.max_planes = if choose { planes } else { 0 };
         f.size_fixed = false;
         f.step = 16;
-        f.max_size = (2048, if aga { 1024 } else { 576 });
+        f.max_size = (2048, if old { 576 } else { 1024 });
         v.push(f);
     };
     let (o, e) = ("Amiga OCS/ECS", "Amiga AGA");
@@ -378,6 +382,39 @@ fn amiga() -> Vec<Format> {
     add(e, "amiga-ham8-hires-interlace", "HAM8 Hi-Res interlace 640x512, 262,144 colours", (640, 512), 8, Kind::Ham8, hi_i, false);
     add(e, "amiga-ham8-superhires", "HAM8 Super-Hires 1280x256, 262,144 colours", (1280, 256), 8, Kind::Ham8, sh, false);
     add(e, "amiga-ham8-superhires-interlace", "HAM8 Super-Hires interlace 1280x512, 262,144 colours", (1280, 512), 8, Kind::Ham8, sh_i, false);
+    // AAA's own, for a VGA monitor but for one: HAM with whole guns, chunky pixels of 4, 8 and 24 bits, and sprites.
+    // 1024x768 is only there where a line of it is short enough for the bus.
+    let a = "Amiga AAA";
+    add(a, "amiga-aaa-ham10", "HAM10 640x480, 16.7 million colours", (640, 480), 10, Kind::Ham10, 1.0, false);
+    add(a, "amiga-aaa-ham10-800", "HAM10 800x560, 16.7 million colours", (800, 560), 10, Kind::Ham10, 1.0, false);
+    add(a, "amiga-aaa-ham10-320", "HAM10 320x240, 16.7 million colours", (320, 240), 10, Kind::Ham10, 1.0, false);
+    add(a, "amiga-aaa-ham10-pal", "HAM10 320x256, 16.7 million colours (PAL)", (320, 256), 10, Kind::Ham10, lo, false);
+    add(a, "amiga-aaa-ham8", "HAM8 640x480, 262,144 colours", (640, 480), 8, Kind::Ham8, 1.0, false);
+    add(a, "amiga-aaa-true", "Chunky 640x480, 24-bit colour", (640, 480), 0, Kind::TrueColour, 1.0, false);
+    add(a, "amiga-aaa-true-320", "Chunky 320x240, 24-bit colour", (320, 240), 0, Kind::TrueColour, 1.0, false);
+    add(a, "amiga-aaa-32k", "Chunky 640x480, 16 bits, 32,768 colours", (640, 480), 0, Kind::TrueColour, 1.0, false);
+    add(a, "amiga-aaa-32k-800", "Chunky 800x560, 16 bits, 32,768 colours", (800, 560), 0, Kind::TrueColour, 1.0, false);
+    add(a, "amiga-aaa-32k-320", "Chunky 320x240, 16 bits, 32,768 colours", (320, 240), 0, Kind::TrueColour, 1.0, false);
+    add(a, "amiga-aaa-256", "Chunky 640x480, 256 colours", (640, 480), 8, Kind::Indexed, 1.0, false);
+    add(a, "amiga-aaa-256-320", "Chunky 320x240, 256 colours", (320, 240), 8, Kind::Indexed, 1.0, false);
+    add(a, "amiga-aaa-256-800", "Chunky 800x560, 256 colours", (800, 560), 8, Kind::Indexed, 1.0, false);
+    add(a, "amiga-aaa-256-1024", "Chunky 1024x768, 256 colours", (1024, 768), 8, Kind::Indexed, 1.0, false);
+    add(a, "amiga-aaa-16", "Chunky 640x480, 16 colours", (640, 480), 4, Kind::Indexed, 1.0, false);
+    add(a, "amiga-aaa-16-1024", "Chunky 1024x768, 16 colours", (1024, 768), 4, Kind::Indexed, 1.0, false);
+    add(a, "amiga-aaa-packlut", "PackLut 640x480, 256 colours, two to each 4x4", (640, 480), 8, Kind::Indexed, 1.0, false);
+    for (id, name, w) in [("amiga-aaa-sprite-32", "Sprite 32 wide, 15 colours", 32), ("amiga-aaa-sprite-64", "Sprite 64 wide, 15 colours", 64), ("amiga-aaa-sprite-128", "Sprite 128 wide, 15 colours", 128)] {
+        add(a, id, name, (w, w), 4, Kind::Indexed, 1.0, false);
+    }
+    for f in v.iter_mut().filter(|f| f.group == a) {
+        if f.id == "amiga-aaa-packlut" {
+            f.cells = Some(CellRule { width: 4, height: 4, max: 2, shared_bright: false, background: false, banks: None });
+        } else if f.id.starts_with("amiga-aaa-32k") {
+            f.depth = 5;
+        } else if f.id.starts_with("amiga-aaa-sprite") {
+            f.transparent = Some(0);
+            f.starts_clear = true;
+        }
+    }
     v
 }
 
@@ -962,6 +999,13 @@ mod tests {
             }
         }
         assert_eq!(preset("amiga-aga-ehb").unwrap().colours(), 64);
+        let ten = preset("amiga-aaa-ham10").unwrap();
+        assert_eq!((ten.group, ten.kind, ten.planes, ten.depth, ten.new_palette().len()), ("Amiga AAA", Kind::Ham10, 10, 8, 256));
+        let deep = preset("amiga-aaa-true").unwrap();
+        assert_eq!((deep.kind, deep.width, deep.height, deep.aspect), (Kind::TrueColour, 640, 480, 1.0));
+        assert_eq!(Format::presets().iter().filter(|f| f.group == "Amiga AAA" && f.kind == Kind::Indexed && f.colours() == 256).count(), 5);
+        assert_eq!(preset("amiga-aaa-packlut").unwrap().cells.map(|c| (c.width, c.height, c.max)), Some((4, 4, 2)));
+        assert_eq!(preset("amiga-aaa-sprite-128").unwrap().new_palette().transparent, Some(0));
         assert_eq!(preset("amiga-ham8").unwrap().group, "Amiga AGA");
         assert_eq!(preset("amiga-ham6").unwrap().group, "Amiga OCS/ECS");
         // Every id a recent list may hold from before still resolves.

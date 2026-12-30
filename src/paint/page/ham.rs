@@ -1,10 +1,10 @@
-//! HAM6 and HAM8 pictures. A HAM picture is edited in true colour (its layers are colours) and keeps its HAM values,
-//! one byte a pixel: `(control << bits) | data`. After a stroke each row it touched is encoded again from the
+//! HAM6, HAM8 and HAM10 pictures. A HAM picture is edited in true colour (its layers are colours) and keeps its HAM values,
+//! `(control << bits) | data` for each pixel. After a stroke each row it touched is encoded again from the
 //! leftmost changed pixel to the row's end (HAM depends only on what is to the left on the row), so everything to the
 //! left stays as it was. What is shown, saved as a PNG and measured is the HAM result, `ham_encode::decode`.
 //!
 //! The values can also be edited themselves (`set_ham_values_mode`): the page then has one indexed layer of values,
-//! and exact tools set exact values.
+//! and exact tools set exact values. HAM10's ten bits don't fit an indexed layer, so it has no such view.
 
 use super::*;
 use crate::paint::ham_encode::{self, Options};
@@ -14,8 +14,8 @@ use std::cell::Cell;
 #[derive(Clone, Debug)]
 pub struct HamState {
     /// The values as the Amiga has them, row by row. In the values view they are the layer's.
-    pub values: Vec<u8>,
-    /// 4 for HAM6, 6 for HAM8: the data bits of a value.
+    pub values: Vec<u16>,
+    /// 4 for HAM6, 6 for HAM8, 8 for HAM10: the data bits of a value.
     pub bits: u32,
     /// Editing the values themselves rather than colours.
     pub values_mode: bool,
@@ -32,7 +32,7 @@ impl HamState {
 /// the values were last worked out (`i32::MAX` for none).
 #[derive(Clone, Debug)]
 pub(super) struct HamStroke {
-    pub before: Vec<u8>,
+    pub before: Vec<u16>,
     pub fresh: Vec<i32>,
     /// The page's pixels the stroke has painted. Until the stroke ends they are shown in their own colours over the
     /// HAM picture, and the values are worked out once, when it ends.
@@ -43,21 +43,26 @@ pub(super) struct HamStroke {
 #[derive(Clone, Debug)]
 pub struct ModeSnap {
     pub layers: Vec<Layer>,
-    pub values: Vec<u8>,
+    pub values: Vec<u16>,
     pub values_mode: bool,
     pub current: usize,
 }
 
 impl ModeSnap {
     pub(super) fn bytes(&self) -> usize {
-        self.layers.iter().map(Layer::bytes).sum::<usize>() + self.values.len() + 64
+        self.layers.iter().map(Layer::bytes).sum::<usize>() + self.values.len() * 2 + 64
     }
 }
 
 /// A HAM picture's mean error, and the values that made it, from a trial encoding.
 pub struct Trial {
-    pub values: Vec<u8>,
+    pub values: Vec<u16>,
     pub error: f32,
+}
+
+/// The values view's bytes as values.
+pub(in crate::paint) fn wide(values: &[u8]) -> Vec<u16> {
+    values.iter().map(|&v| u16::from(v)).collect()
 }
 
 impl Page {
@@ -65,13 +70,22 @@ impl Page {
         self.ham.is_some()
     }
 
-    /// 4 for HAM6 and 6 for HAM8.
+    /// 4 for HAM6, 6 for HAM8 and 8 for HAM10.
     pub fn ham_bits(&self) -> Option<u32> {
         self.ham.as_ref().map(|h| h.bits)
     }
 
     pub fn ham_name(&self) -> Option<&'static str> {
-        self.ham.as_ref().map(|h| if h.bits == 4 { "HAM6" } else { "HAM8" })
+        self.ham.as_ref().map(|h| match h.bits {
+            4 => "HAM6",
+            8 => "HAM10",
+            _ => "HAM8",
+        })
+    }
+
+    /// Whether the values themselves can be edited: a layer holds eight bits a pixel.
+    pub fn ham_values_editable(&self) -> bool {
+        self.ham.as_ref().is_some_and(|h| h.bits < 8)
     }
 
     /// Whether the values themselves are being edited.
@@ -89,9 +103,9 @@ impl Page {
     }
 
     /// The picture's HAM values: the kept ones, or in the values view those the layers hold.
-    pub fn ham_values(&self) -> Option<Vec<u8>> {
+    pub fn ham_values(&self) -> Option<Vec<u16>> {
         let h = self.ham.as_ref()?;
-        Some(if h.values_mode { flatten::composite_all(self).index } else { h.values.clone() })
+        Some(if h.values_mode { wide(&flatten::composite_all(self).index) } else { h.values.clone() })
     }
 
     /// The colour a swatch of this value shows: the base colour, or the changed level on its own channel.
@@ -113,7 +127,7 @@ impl Page {
     }
 
     /// Sets the values of a page just made (an opened file): the layer becomes what they show.
-    pub fn ham_load_values(&mut self, values: Vec<u8>) -> bool {
+    pub fn ham_load_values(&mut self, values: Vec<u16>) -> bool {
         let Some(h) = &mut self.ham else { return false };
         if values.len() != self.width * self.height {
             return false;
@@ -129,7 +143,7 @@ impl Page {
     }
 
     /// Sets the kept values only (an opened OpenRaster file, whose layers are the colours as they were painted).
-    pub fn ham_keep_values(&mut self, values: Vec<u8>) -> bool {
+    pub fn ham_keep_values(&mut self, values: Vec<u16>) -> bool {
         let Some(h) = &mut self.ham else { return false };
         if values.len() != self.width * self.height {
             return false;
@@ -325,7 +339,7 @@ impl Page {
     /// themselves (one layer of values). Going to colours merges the layers into the one the values show. One undo
     /// step. False when the picture isn't HAM or is already in that view.
     pub fn set_ham_values_mode(&mut self, on: bool) -> bool {
-        if self.ham.as_ref().is_none_or(|h| h.values_mode == on) {
+        if self.ham.as_ref().is_none_or(|h| h.values_mode == on) || on && !self.ham_values_editable() {
             return false;
         }
         self.cancel_stroke();
@@ -335,11 +349,11 @@ impl Page {
         let n = self.width * self.height;
         let after = if on {
             let mut layer = Layer::transparent(self.width, self.height, true, crate::i18n::tr("HAM values"));
-            layer.surface = Surface::Indexed(h.values.clone());
+            layer.surface = Surface::Indexed(h.values.iter().map(|&v| v as u8).collect());
             layer.mask = vec![255; n];
             ModeSnap { layers: vec![layer], values: h.values.clone(), values_mode: true, current: 0 }
         } else {
-            let values = flatten::composite_all(self).index;
+            let values = wide(&flatten::composite_all(self).index);
             let seen = ham_encode::decode(&values, self.width, &self.palette.colours, h.bits);
             let mut layer = Layer::transparent(self.width, self.height, false, crate::i18n::tr("Background"));
             layer.surface = Surface::Rgb(seen);
@@ -360,7 +374,7 @@ impl Page {
         let rgb = flatten::composite_all(self).rgb;
         let colours = palette.unwrap_or(&self.palette.colours);
         let w = self.width;
-        let mut values = vec![0u8; rgb.len()];
+        let mut values = vec![0u16; rgb.len()];
         ham_encode::encode_rows(&rgb, w, colours, h.bits, &mut values, 0..self.height, &|_| 0, o);
         let error = ham_encode::error(&rgb, &values, w, colours, h.bits);
         Some(Trial { values, error })

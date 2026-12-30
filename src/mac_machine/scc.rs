@@ -25,6 +25,14 @@ pub struct Scc {
 
 const A: usize = 0;
 
+impl Channel {
+    /// Set up for SDLC, the receiver looks for a flag until one comes, and with nothing connected none does. AppleTalk
+    /// takes this for a free line, and without it waits for ever to send.
+    fn hunting(&self) -> bool {
+        self.registers[4] & 0x3C == 0x20
+    }
+}
+
 impl Scc {
     pub fn reset(&mut self) {
         let carriers = [self.channels[0].carrier, self.channels[1].carrier];
@@ -92,7 +100,7 @@ impl Scc {
         let c = &self.channels[channel];
         match register {
             // Ready to send, nothing come in; the carrier, and no handshake.
-            0 | 4 => 0x44 | u8::from(c.held.unwrap_or(c.carrier)) << 3,
+            0 | 4 => 0x44 | u8::from(c.held.unwrap_or(c.carrier)) << 3 | u8::from(c.hunting()) << 4,
             1 | 5 => 0x07,
             2 | 6 if channel == A => self.vector,
             2 | 6 => {
@@ -178,5 +186,15 @@ mod tests {
         // The other channel, which hasn't been told to.
         scc.set_carrier(0, true);
         assert!(!scc.interrupt());
+    }
+
+    #[test]
+    fn a_line_with_nothing_on_it_is_free_for_appletalk() {
+        let mut scc = Scc::default();
+        assert_eq!(scc.read(1, false) & 0x10, 0);
+        scc.write(1, false, 4);
+        scc.write(1, false, 0x20);
+        assert_eq!(scc.read(1, false) & 0x10, 0x10);
+        assert_eq!(scc.read(0, false) & 0x10, 0, "the other channel");
     }
 }

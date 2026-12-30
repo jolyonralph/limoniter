@@ -210,6 +210,8 @@ pub struct Chosen {
     pub display: Option<crate::pc::machine::Display>,
     /// The sound cards in a fresh machine's slots: "adlib", "blaster", "mpu401".
     pub cards: Vec<String>,
+    /// The kinds of the floppy drives, as the panel numbers them, but for the ones it hasn't got. Empty: two of any.
+    pub drives: Vec<Option<usize>>,
     read: Vec<(Kind, Arc<Vec<u8>>)>,
 }
 
@@ -224,6 +226,9 @@ impl Chosen {
         }
         if !self.cards.is_empty() {
             text += &format!("cards={}\n", self.cards.join(" "));
+        }
+        if !self.drives.is_empty() {
+            text += &format!("drives={}\n", self.drives.iter().map(|d| d.map_or_else(|| "none".into(), |k| k.to_string())).collect::<Vec<_>>().join(" "));
         }
         if let Some(model) = self.model {
             text += &format!("model={}\n", model.id());
@@ -242,6 +247,7 @@ impl Chosen {
                 "dos-disk" if !value.is_empty() => chosen.dos_disk = Some(value.into()),
                 "model" => chosen.model = Model::from_id(value),
                 "display" => chosen.display = crate::pc::machine::Display::from_id(value),
+                "drives" => chosen.drives = value.split_whitespace().map(|d| d.parse().ok()).collect(),
                 "cards" => chosen.cards = value.split_whitespace().map(str::to_string).collect(),
                 id if !value.is_empty() => {
                     if let Some(kind) = Kind::ALL.into_iter().find(|k| k.id() == id) {

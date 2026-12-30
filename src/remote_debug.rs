@@ -74,7 +74,7 @@ pub enum Told {
 
 /// The window's end of a debugger.
 pub struct RemoteDebug {
-    asks: Sender<Ask>,
+    asks: Box<dyn Fn(Ask) + Send>,
     told: Receiver<Told>,
     /// Where it last stopped, while it's stopped.
     pub stopped: Option<Stop>,
@@ -83,7 +83,19 @@ pub struct RemoteDebug {
     pub amiga: Option<Box<crate::amiga_debug::Shown>>,
 }
 
+/// Asks sent to a debugger's own thread.
+fn through(asks: Sender<Ask>) -> Box<dyn Fn(Ask) + Send> {
+    Box::new(move |ask| {
+        let _ = asks.send(ask);
+    })
+}
+
 impl RemoteDebug {
+    /// The window's end of a debugger that isn't on a thread of its own, but on the built-in Amiga's.
+    pub fn inside(ask: impl Fn(Ask) + Send + 'static, told: Receiver<Told>, shown: crate::amiga_debug::Shown) -> RemoteDebug {
+        RemoteDebug { asks: Box::new(ask), told, stopped: None, problem: None, amiga: Some(Box::new(shown)) }
+    }
+
     /// Starts debugging the ZEsarUX listening on a port: once connected, it's stopped, given its breakpoints, and
     /// then loads the file (if there's one to load) and runs it, so not even the first instruction is missed.
     pub fn start(emulator: Emulator, port: u16, file: Option<std::path::PathBuf>, breakpoints: Vec<u16>, wake: impl Fn() + Send + 'static) -> RemoteDebug {
@@ -100,7 +112,7 @@ impl RemoteDebug {
             }
             wake();
         });
-        RemoteDebug { asks, told, stopped: None, problem: None, amiga: None }
+        RemoteDebug { asks: through(asks), told, stopped: None, problem: None, amiga: None }
     }
 
     /// Starts running and debugging a program on a real Next, through dezogif, on the cable's serial port (or
@@ -115,7 +127,7 @@ impl RemoteDebug {
             }
             wake();
         });
-        RemoteDebug { asks, told, stopped: None, problem: None, amiga: None }
+        RemoteDebug { asks: through(asks), told, stopped: None, problem: None, amiga: None }
     }
 
     /// Starts debugging a program in Hatari, through its debugger on the console it was started with.
@@ -128,7 +140,7 @@ impl RemoteDebug {
             }
             wake();
         });
-        RemoteDebug { asks, told, stopped: None, problem: None, amiga: None }
+        RemoteDebug { asks: through(asks), told, stopped: None, problem: None, amiga: None }
     }
 
     /// Starts debugging an Amiga program in an emulator with a GDB server on a port (see `amiga_debug`).
@@ -142,14 +154,14 @@ impl RemoteDebug {
             }
             wake();
         });
-        RemoteDebug { asks, told, stopped: None, problem: None, amiga: Some(Box::new(shown)) }
+        RemoteDebug { asks: through(asks), told, stopped: None, problem: None, amiga: Some(Box::new(shown)) }
     }
 
     pub fn ask(&mut self, ask: Ask) {
-        if matches!(ask, Ask::CarryOn | Ask::Step | Ask::StepOver | Ask::Amiga(crate::amiga_debug::AmigaAsk::RunTo(_))) {
+        if matches!(ask, Ask::CarryOn | Ask::Step | Ask::StepOver | Ask::Amiga(crate::amiga_debug::AmigaAsk::RunTo(_) | crate::amiga_debug::AmigaAsk::StepInstruction | crate::amiga_debug::AmigaAsk::StepDsp)) {
             self.stopped = None;
         }
-        let _ = self.asks.send(ask);
+        (self.asks)(ask);
     }
 
     /// Takes in what the debugger has said since last time; true if it's newly stopped.
@@ -171,7 +183,7 @@ impl RemoteDebug {
 
 impl Drop for RemoteDebug {
     fn drop(&mut self) {
-        let _ = self.asks.send(Ask::Finish);
+        (self.asks)(Ask::Finish);
     }
 }
 

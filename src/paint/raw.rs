@@ -4,7 +4,10 @@
 //! is a binary, or assembler source (`dc.b` and `dc.w`) that Limoniter's 68000 assembler turns into the same bytes.
 //! There is no screen here: the Export box of Paint calls this.
 
+use super::aaa_pack;
+use super::format::Kind;
 use super::page::{Page, Rect};
+use super::palette::Rgb;
 use crate::amiga_planar::{Fetch, row_bytes, to_planes, word12};
 
 /// How the pixels' bits are arranged.
@@ -18,10 +21,37 @@ pub enum Layout {
     Chunky,
     /// The Atari ST's: for each 16 pixels, a word of each plane in turn.
     AtariSt,
+    /// AAA's: a longword to each four pixels by four, of two pens and a mask.
+    PackLut,
+    /// AAA's: a word to a pixel, five bits each of red, green and blue.
+    Words,
+    /// AAA's 24 bits: a byte to a pixel in each of three planes, blue whole, then green, then red, as its bitplane
+    /// pointers 1, 3 and 5 take them.
+    Guns,
+    /// AAA's: two longwords to each four pixels by four, of two 24-bit colours and a mask.
+    PackHy,
 }
 
 impl Layout {
-    pub const ALL: [Layout; 4] = [Layout::Interleaved, Layout::Consecutive, Layout::Chunky, Layout::AtariSt];
+    #[cfg(test)]
+    pub const ALL: [Layout; 8] = [Layout::Interleaved, Layout::Consecutive, Layout::Chunky, Layout::AtariSt, Layout::PackLut, Layout::Words, Layout::Guns, Layout::PackHy];
+
+    /// Those that a picture can be put in: one with no palette has no pens, and HAM's values are for planes.
+    pub fn of(page: &Page) -> &'static [Layout] {
+        use Layout::*;
+        if page.is_ham() {
+            &[Interleaved, Consecutive, Words, Guns, PackHy]
+        } else if page.is_indexed() {
+            &[Interleaved, Consecutive, Chunky, AtariSt, PackLut, Words, Guns, PackHy]
+        } else {
+            &[Guns, Words, PackHy]
+        }
+    }
+
+    /// Whether the pixels have their colours in them, and not pens or HAM's values.
+    pub fn direct(self) -> bool {
+        matches!(self, Layout::Words | Layout::Guns | Layout::PackHy)
+    }
 
     pub fn name(self) -> &'static str {
         match self {
@@ -29,6 +59,10 @@ impl Layout {
             Layout::Consecutive => "Consecutive bit planes",
             Layout::Chunky => "Chunky pixels",
             Layout::AtariSt => "Atari ST word-interleaved planes",
+            Layout::PackLut => "PackLut (AAA): two pens to 4x4 pixels",
+            Layout::Words => "16-bit pixels (AAA)",
+            Layout::Guns => "24-bit, planes of bytes: blue, green, red (AAA)",
+            Layout::PackHy => "PackHy (AAA): two 24-bit colours to 4x4 pixels",
         }
     }
 }
@@ -93,6 +127,8 @@ pub enum PaletteForm {
     /// Two words a colour: the high nibbles of red, green and blue as $0RGB, then the low nibbles (LoadRGB32 and the
     /// copper's LOCT).
     Aga24,
+    /// `$00RRGGBB`, a longword a colour, as AAA's colour table has them.
+    Long,
     /// Red, green, blue bytes.
     Rgb,
 }
@@ -150,6 +186,9 @@ pub struct Exported {
     pub plane_bytes: usize,
     /// Bytes of the mask plane, 0 with none.
     pub mask_bytes: usize,
+    /// For the packed layouts, how many of the blocks of 4x4 had more than two colours and were given two, and how many
+    /// blocks there are.
+    pub blocks: Option<(usize, usize)>,
     /// The assembler source, when that was asked for.
     pub source: Option<String>,
 }
@@ -184,10 +223,26 @@ fn round_up(n: usize, to: usize) -> usize {
     n.div_ceil(to) * to
 }
 
+/// The options that a page of this kind most likely wants: for AAA's, what its chips show it from.
+pub fn likely(page: &Page) -> Options {
+    let aaa = page.format.group == "Amiga AAA";
+    let layout = match page.format.kind {
+        _ if page.is_ham() => if aaa { Layout::Consecutive } else { Layout::Interleaved },
+        Kind::TrueColour => if page.format.depth == 5 { Layout::Words } else { Layout::Guns },
+        _ if !aaa => Layout::Interleaved,
+        _ if page.format.cells.is_some() => Layout::PackLut,
+        _ => Layout::Chunky,
+    };
+    let bits = if aaa && page.palette.len() <= 16 { 4 } else { 8 };
+    let palette = if aaa && !layout.direct() { PaletteForm::Long } else { PaletteForm::None };
+    Options { layout, bits, palette, padding: if aaa { Padding::Long } else { Padding::Word }, ..Options::default() }
+}
+
 /// The picture's pixels as the options say.
 pub fn export(page: &Page, options: &Options) -> Result<Exported, String> {
-    if !page.is_indexed() {
-        return Err(crate::i18n::tr("Bit planes and chunky pixels need a picture with a palette; HAM and true colour pictures don't have one.").into());
+    let layout = options.layout;
+    if !Layout::of(page).contains(&layout) {
+        return Err(crate::i18n::tr("That layout is of a palette's colour numbers, and this picture's pixels don't have them.").into());
     }
     let area = options.rect.map_or(page.rect(), |r| r.intersect(page.rect()));
     if area.is_empty() {
@@ -195,16 +250,28 @@ pub fn export(page: &Page, options: &Options) -> Result<Exported, String> {
     }
     let (width, height) = (area.width() as usize, area.height() as usize);
     let flat = page.flatten();
+    let pens = page.is_indexed() && !page.is_ham();
     let mut values = Vec::with_capacity(width * height);
     let mut solid = Vec::with_capacity(width * height);
+    let mut colours = Vec::with_capacity(if pens && !layout.direct() { 0 } else { width * height });
     for y in area.y0..area.y1 {
         for x in area.x0..area.x1 {
             let at = y as usize * page.width + x as usize;
             let seen = flat.alpha[at] >= 128;
             // With the mask taken from where the layers are solid, what is see-through is set to the index chosen for it.
-            values.push(if options.mask == Some(MaskFrom::Layers) && !seen { options.clear_as } else { flat.index[at] });
+            let cleared = options.mask == Some(MaskFrom::Layers) && !seen;
+            if pens {
+                values.push(if cleared { options.clear_as } else { flat.index[at] });
+            }
+            if !pens || layout.direct() {
+                colours.push(match cleared {
+                    true if pens => page.palette.colours.get(usize::from(options.clear_as)).copied().unwrap_or_default(),
+                    true if !page.is_ham() => [0; 3],
+                    _ => flat.rgb[at],
+                });
+            }
             let set = match options.mask {
-                Some(MaskFrom::Transparent(t)) => flat.index[at] != t,
+                Some(MaskFrom::Transparent(t)) if pens => flat.index[at] != t,
                 _ => seen,
             };
             solid.push(u8::from(set != options.mask_inverted));
@@ -218,10 +285,18 @@ pub fn export(page: &Page, options: &Options) -> Result<Exported, String> {
     let plane_row = round_up(width.div_ceil(8), pad);
     let mask_rows = || reshape(&to_planes(&solid, width, height, 1, true, Fetch::Words), word_row, plane_row);
     let (mut data, row, plane_bytes, planes_shown, mask_bytes);
-    match options.layout {
+    let mut blocks = None;
+    match layout {
         Layout::Interleaved | Layout::Consecutive => {
-            let interleaved = options.layout == Layout::Interleaved;
-            let rows = reshape(&to_planes(&values, width, height, planes, interleaved, Fetch::Words), word_row, plane_row);
+            let interleaved = layout == Layout::Interleaved;
+            let (rows, planes) = match page.ham_bits() {
+                Some(bits) => {
+                    let planes = bits as usize + 2;
+                    let values: Vec<u16> = ham_values(page, area, &colours, bits).iter().map(|&value| aaa_pack::ham_value(value, bits)).collect();
+                    (aaa_pack::planes(&values, width, planes, interleaved, plane_row), planes)
+                }
+                None => (reshape(&to_planes(&values, width, height, planes, interleaved, Fetch::Words), word_row, plane_row), planes),
+            };
             row = plane_row;
             plane_bytes = plane_row * height;
             planes_shown = planes;
@@ -286,14 +361,49 @@ pub fn export(page: &Page, options: &Options) -> Result<Exported, String> {
                 attach(&mut data, mask_rows(), options.mask_before);
             }
         }
+        Layout::PackLut | Layout::PackHy | Layout::Words | Layout::Guns => {
+            let (bytes, unpadded, bits) = match layout {
+                Layout::Words => (colours.iter().flat_map(|&c| aaa_pack::word(c).to_be_bytes()).collect(), width * 2, 16),
+                Layout::Guns => ([2, 1, 0].iter().flat_map(|&gun| colours.iter().map(move |c| c[gun])).collect(), width, 24),
+                _ => {
+                    let across = width.div_ceil(4);
+                    let ((bytes, changed), each, bits) = if layout == Layout::PackLut { (aaa_pack::pack_lut(&values, &page.palette.colours, width, height), 4, 8) } else { (aaa_pack::pack_hy(&colours, width, height), 8, 24) };
+                    blocks = Some((changed, across * height.div_ceil(4)));
+                    (bytes, across * each, bits)
+                }
+            };
+            row = round_up(unpadded, pad);
+            data = reshape(&bytes, unpadded, row);
+            plane_bytes = if layout == Layout::Guns { data.len() / 3 } else { data.len() };
+            planes_shown = bits;
+            mask_bytes = if want_mask { plane_row * height } else { 0 };
+            if want_mask {
+                attach(&mut data, mask_rows(), options.mask_before);
+            }
+        }
     }
 
-    let palette = palette_bytes(page, options.palette, 1usize << planes_shown.min(8));
-    let mut exported = Exported { width, height, planes: planes_shown, data, palette, row_bytes: row, plane_bytes, mask_bytes, source: None };
+    // A HAM picture's own colours are those a pixel can name, and one with its colours in its pixels needs none.
+    let wanted = if layout.direct() { 0 } else { 1usize << page.ham_bits().map_or(planes_shown.min(8), |bits| bits as usize) };
+    let palette = palette_bytes(page, options.palette, wanted);
+    let mut exported = Exported { width, height, planes: planes_shown, data, palette, row_bytes: row, plane_bytes, mask_bytes, blocks, source: None };
     if options.output == Output::Source {
         exported.source = Some(source(&exported, options));
     }
     Ok(exported)
+}
+
+/// The HAM values of part of a page. A row's first pixel follows from colour 0, so a part that isn't from the left edge
+/// is worked out anew from its colours.
+fn ham_values(page: &Page, area: Rect, colours: &[Rgb], bits: u32) -> Vec<u16> {
+    let width = area.width() as usize;
+    if area.x0 == 0 {
+        let all = page.ham_values().unwrap_or_default();
+        return (area.y0 as usize..area.y1 as usize).flat_map(|y| all[y * page.width..][..width].to_vec()).collect();
+    }
+    let mut values = vec![0; colours.len()];
+    super::ham_encode::encode_rows(colours, width, &page.palette.colours, bits, &mut values, 0..colours.len() / width, &|_| 0, &super::ham_encode::Options::best());
+    values
 }
 
 /// The mask put after the data, or before it.
@@ -323,18 +433,18 @@ fn palette_bytes(page: &Page, form: PaletteForm, wanted: usize) -> Vec<u8> {
                 out.extend(word12(c.map(|v| v << 4)).to_be_bytes());
             }
         }
+        PaletteForm::Long => colours.iter().for_each(|&[r, g, b]| out.extend([0, r, g, b])),
         PaletteForm::Rgb => colours.iter().for_each(|c| out.extend(c)),
     }
     out
 }
 
-/// `dc.b` or `dc.w` lines, 16 values to a line.
-fn dc_lines(out: &mut String, bytes: &[u8], words: bool) {
+/// Lines of `dc.b`, `dc.w` or `dc.l`, for values of 1, 2 or 4 bytes: 16 to a line, or 8 longwords.
+fn dc_lines(out: &mut String, bytes: &[u8], size: usize) {
     use std::fmt::Write;
-    let size = if words { 2 } else { 1 };
-    for line in bytes.chunks(16 * size) {
-        let values: Vec<String> = line.chunks(size).map(|v| if words { format!("${:02x}{:02x}", v[0], v[1]) } else { format!("${:02x}", v[0]) }).collect();
-        let _ = writeln!(out, "        dc.{}    {}", if words { 'w' } else { 'b' }, values.join(","));
+    for line in bytes.chunks(if size == 4 { 32 } else { 16 * size }) {
+        let values: Vec<String> = line.chunks(size).map(|value| value.iter().fold("$".to_string(), |text, byte| format!("{text}{byte:02x}"))).collect();
+        let _ = writeln!(out, "        dc.{}    {}", ["b", "w", "", "l"][size - 1], values.join(","));
     }
 }
 
@@ -343,10 +453,14 @@ fn source(e: &Exported, options: &Options) -> String {
     use std::fmt::Write;
     let label = crate::quantise::identifier(&options.label);
     let mut out = String::new();
+    let layout = crate::i18n::tr(options.layout.name());
     let _ = writeln!(
         out,
         "; {}",
-        crate::i18n::tf!("{} x {} pixels, {} planes, {}, rows of {} bytes", e.width, e.height, e.planes, crate::i18n::tr(options.layout.name()), e.row_bytes)
+        match options.layout {
+            Layout::PackLut | Layout::Words | Layout::Guns | Layout::PackHy => crate::i18n::tf!("{} x {} pixels, {}, rows of {} bytes", e.width, e.height, layout, e.row_bytes),
+            _ => crate::i18n::tf!("{} x {} pixels, {} planes, {}, rows of {} bytes", e.width, e.height, e.planes, layout, e.row_bytes),
+        }
     );
     if options.layout == Layout::Chunky {
         let _ = writeln!(out, "; {}", crate::i18n::tf!("{} bits a pixel", e.planes));
@@ -355,11 +469,29 @@ fn source(e: &Exported, options: &Options) -> String {
         let _ = writeln!(out, "; {}", crate::i18n::tf!("with a mask plane of {} bytes", e.mask_bytes));
     }
     let _ = writeln!(out, "{label}:");
-    dc_lines(&mut out, &e.data, e.data.len().is_multiple_of(2));
+    let size = if e.data.len().is_multiple_of(2) { 2 } else { 1 };
+    if options.layout == Layout::Guns {
+        // Each has a pointer of its own, so each has a label.
+        let before = if options.mask_before { e.mask_bytes } else { 0 };
+        dc_lines(&mut out, &e.data[..before], if before.is_multiple_of(2) { 2 } else { 1 });
+        for (n, (gun, pointer)) in [("blue", "BPL1PTX"), ("green", "BPL3PTX"), ("red", "BPL5PTX")].into_iter().enumerate() {
+            let _ = writeln!(out, "{label}_{gun}:    ; {pointer}");
+            dc_lines(&mut out, &e.data[before + n * e.plane_bytes..][..e.plane_bytes], if e.plane_bytes.is_multiple_of(2) { 2 } else { 1 });
+        }
+        let rest = &e.data[before + 3 * e.plane_bytes..];
+        dc_lines(&mut out, rest, if rest.len().is_multiple_of(2) { 2 } else { 1 });
+    } else {
+        dc_lines(&mut out, &e.data, size);
+    }
     if !e.palette.is_empty() {
         let _ = writeln!(out, "; {}", crate::i18n::tf!("The palette: {} bytes", e.palette.len()));
         let _ = writeln!(out, "{label}_palette:");
-        dc_lines(&mut out, &e.palette, options.palette != PaletteForm::Rgb && e.palette.len().is_multiple_of(2));
+        let size = match options.palette {
+            PaletteForm::Rgb => 1,
+            PaletteForm::Long => 4,
+            _ => 2,
+        };
+        dc_lines(&mut out, &e.palette, size);
     }
     out
 }
@@ -515,7 +647,7 @@ mod tests {
         use crate::asm::{assemble, m68k::M68k};
         let page = small();
         for layout in Layout::ALL {
-            for palette in [PaletteForm::Amiga12, PaletteForm::Aga24, PaletteForm::Rgb] {
+            for palette in [PaletteForm::Amiga12, PaletteForm::Aga24, PaletteForm::Long, PaletteForm::Rgb] {
                 let o = Options { layout, palette, mask: Some(MaskFrom::Transparent(3)), output: Output::Source, label: "my pic".into(), ..Options::default() };
                 let e = export(&page, &o).unwrap();
                 let text = e.source.clone().unwrap();
@@ -537,9 +669,54 @@ mod tests {
     }
 
     #[test]
-    fn a_picture_of_colours_cant_be_exported_as_planes() {
-        let mut format = Format::custom(4, 4, 16);
-        format.kind = crate::paint::format::Kind::Ham6;
-        assert!(export(&Page::new(format), &Options::default()).is_err());
+    fn colours_can_be_words_or_planes_of_bytes_but_not_pens() {
+        let mut format = Format::custom(5, 2, 16);
+        format.kind = Kind::TrueColour;
+        let mut page = Page::new(format);
+        page.layers[0].surface = crate::paint::page::Surface::Rgb((0..10).map(|n| [n * 25, 255 - n * 25, n]).collect());
+        for layout in [Layout::Interleaved, Layout::Chunky, Layout::AtariSt, Layout::PackLut] {
+            assert!(export(&page, &with(layout)).is_err());
+        }
+        let e = export(&page, &Options { palette: PaletteForm::Long, ..with(Layout::Guns) }).unwrap();
+        assert_eq!((e.row_bytes, e.plane_bytes, e.data.len(), e.palette.len()), (6, 12, 36, 0));
+        assert_eq!(e.data[..12], [0, 1, 2, 3, 4, 0, 5, 6, 7, 8, 9, 0], "blue is first");
+        assert_eq!(e.data[24..30], [0, 25, 50, 75, 100, 0], "and red last");
+        let e = export(&page, &Options { padding: Padding::Long, ..with(Layout::Words) }).unwrap();
+        assert_eq!((e.row_bytes, &e.data[..4]), (12, &[0x03, 0xE0, 0x0F, 0x80][..]));
+        // What isn't there is black, and the mask says where.
+        page.layers[0].mask[0] = 0;
+        let e = export(&page, &Options { mask: Some(MaskFrom::Layers), padding: Padding::Byte, ..with(Layout::Words) }).unwrap();
+        assert_eq!((e.data[..2].to_vec(), e.data[20..].to_vec()), (vec![0, 0], vec![0x78, 0xF8]));
+    }
+
+    #[test]
+    fn a_ham_picture_is_planes_and_a_part_of_it_is_worked_out_again() {
+        for (kind, bits) in [(Kind::Ham6, 4), (Kind::Ham8, 6), (Kind::Ham10, 8)] {
+            let mut format = Format::custom(40, 3, 1 << bits);
+            format.kind = kind;
+            let mut page = Page::new(format);
+            page.layers[0].surface = crate::paint::page::Surface::Rgb((0..120u32).map(|n| [(n * 2) as u8, (n * 5 % 256) as u8, 90]).collect());
+            page.ham_encode_fresh(&crate::paint::ham_encode::Options::best());
+            let read = |e: &Exported| -> Vec<Rgb> {
+                let values: Vec<u16> = (0..e.width * e.height).map(|i| {
+                    let bit = |plane: usize| u16::from(e.data[plane * e.plane_bytes + i / e.width * e.row_bytes + i % e.width / 8] >> (7 - i % e.width % 8) & 1);
+                    let value = (0..e.planes).fold(0, |value, plane| value | bit(plane) << plane);
+                    if bits == 4 { value } else { value >> 2 | (value & 3) << bits }
+                }).collect();
+                crate::paint::ham_encode::decode(&values, e.width, &page.palette.colours, bits)
+            };
+            let seen = page.flatten().rgb;
+            let whole = export(&page, &Options { palette: PaletteForm::Long, ..with(Layout::Consecutive) }).unwrap();
+            assert_eq!((whole.planes, whole.palette.len()), (bits as usize + 2, 4 << bits));
+            assert_eq!(read(&whole), seen, "{kind:?}");
+            let left = export(&page, &Options { rect: Some(Rect::new(0, 1, 7, 3)), ..with(Layout::Consecutive) }).unwrap();
+            assert_eq!(read(&left), (0..14).map(|i| seen[(1 + i / 7) * 40 + i % 7]).collect::<Vec<_>>());
+            // A part from the middle starts from colour 0 like any other, and soon has its colours right.
+            let middle = read(&export(&page, &Options { rect: Some(Rect::new(9, 0, 40, 3)), ..with(Layout::Consecutive) }).unwrap());
+            for (x, y) in [(20, 0), (39, 1), (30, 2)] {
+                assert!((0..3).all(|gun| middle[y * 31 + x - 9][gun].abs_diff(seen[y * 40 + x][gun]) < 40), "{kind:?} at {x}, {y}");
+            }
+            assert!(export(&page, &with(Layout::Chunky)).is_err());
+        }
     }
 }

@@ -500,6 +500,22 @@ impl Limoniter {
         }
     }
 
+    /// A program for the DSP3210 can't run by itself: what runs is the 68000 source beside it that takes it in by
+    /// INCDSP. That comes to the front, with the DSP's saved first so that it's what's read.
+    pub(in crate::app) fn leave_dsp_for_its_program(&mut self) {
+        let doc = &self.docs[self.active];
+        if self.doc_cpu(self.active) != Some(Cpu::Dsp3210) {
+            return;
+        }
+        let Some(path) = doc.path.clone() else { return };
+        let (Some(folder), Some(name)) = (path.parent(), path.file_name().and_then(|n| n.to_str())) else { return };
+        let Some(host) = dsp_program_in(folder, name) else { return };
+        if self.docs[self.active].is_modified() && !(self.save(self.active) && self.wait_for_save(self.active)) {
+            return;
+        }
+        self.open_path(&host);
+    }
+
     /// Assembles the source in front and saves the program beside it (a .tap, .prg, .nex or .bin), without running
     /// it.
     pub(super) fn assemble_and_save(&mut self) {
@@ -575,7 +591,7 @@ impl Limoniter {
     }
 
     /// Goes to a place named in the Output panel: a file and a line, from 1.
-    pub(super) fn go_to_place(&mut self, file: &str, line: usize) {
+    pub(in crate::app) fn go_to_place(&mut self, file: &str, line: usize) {
         let named = Path::new(file);
         let found = self.docs.iter().position(|d| match &d.path {
             Some(p) => same_path(p, named) || (!named.is_absolute() && p.file_name() == named.file_name()),
@@ -802,6 +818,15 @@ impl Limoniter {
     }
 }
 
+/// The 68000 source in a folder that takes in a DSP program there, if there's one.
+fn dsp_program_in(folder: &Path, name: &str) -> Option<PathBuf> {
+    let mut sources: Vec<PathBuf> = std::fs::read_dir(folder).ok()?.flatten().map(|entry| entry.path())
+        .filter(|path| path.extension().and_then(|e| e.to_str()).is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "s" | "asm" | "68k" | "s68" | "x68"))).collect();
+    sources.sort();
+    sources.into_iter().take(500).filter(|path| std::fs::metadata(path).is_ok_and(|m| m.len() < 4 << 20))
+        .find(|path| std::fs::read(path).is_ok_and(|bytes| crate::asm::dsp3210::takes_in(&String::from_utf8_lossy(&bytes), name)))
+}
+
 /// What a program assembled runs as: a tape for a Spectrum, or a .nex for the Next if the source says DEVICE
 /// ZXSPECTRUMNEXT.
 /// What a program assembled is made into: something to run, or, for a processor nothing here runs yet, a file to
@@ -882,8 +907,9 @@ pub fn made_from(cpu: Cpu, assembled: &Assembled, stem: &str, micro: Micro) -> R
             Ok(Made::Saved { name: format!("{stem}.bin"), bytes: assembly.image(low, high) })
         }
         Cpu::X86 => pc_program(&assembled.assembly, stem).map(Made::Run),
-        // The SNES's sound processor's code, to be loaded into its RAM by the SNES's own program.
-        Cpu::Spc700 => {
+        // The SNES's sound processor's code, to be loaded into its RAM by the SNES's own program; and the DSP3210's,
+        // which the Amiga's gives it.
+        Cpu::Spc700 | Cpu::Dsp3210 => {
             let assembly = &assembled.assembly;
             let (Some(low), Some(high)) = (assembly.lowest(), assembly.highest()) else {
                 return Err(crate::i18n::tr("Nothing was assembled.").into());

@@ -54,7 +54,7 @@ pub(super) enum Outcome {
 
 /// Whether Paint keeps this format's limits: palette pictures, true colour and HAM.
 pub(super) fn usable(f: &Format) -> bool {
-    f.kind.uses_palette() || matches!(f.kind, Kind::TrueColour | Kind::Ham6 | Kind::Ham8)
+    f.kind.uses_palette() || matches!(f.kind, Kind::TrueColour | Kind::Ham6 | Kind::Ham8 | Kind::Ham10)
 }
 
 /// A pixel's shape as the smallest whole ratio that says it ("10:11"), or square.

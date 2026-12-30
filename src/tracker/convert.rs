@@ -122,7 +122,12 @@ pub fn convert(from: &Module, to: Target, how: &Convert) -> Converted {
         report.push(tr("Only the first 128 patterns fit.").to_string());
     }
     // Panning, and the restart.
-    if amiga_from && !amiga_to {
+    if amiga_from && to == Target::Aaa {
+        // Its tracks are on the sides that Paula's are.
+        m.restart = if usize::from(from.restart) < m.length { from.restart } else { 0 };
+        m.flags = 0;
+        report.push(tr("Pitch slides keep the Amiga's periods; ProTracker's limits on them aren't kept.").to_string());
+    } else if amiga_from && !amiga_to {
         let spread = f32::from(how.width.min(100)) / 100.0;
         if let Some(first) = m.patterns.get_mut(usize::from(m.order[0])) {
             for (c, step) in first.steps.iter_mut().enumerate().take(channels) {
@@ -187,9 +192,19 @@ pub fn convert(from: &Module, to: Target, how: &Convert) -> Converted {
             }
         } else {
             m.instruments = from.instruments.clone();
+            if to != Target::Aaa && from.instruments.iter().any(|i| !i.program.is_empty()) {
+                m.instruments.iter_mut().for_each(|i| i.program.clear());
+                report.push(tr("Instruments' programs are only for the AAA Amiga: their samples play as they are.").to_string());
+            }
         }
         if restored > 0 {
             report.push(tf!("{restored} 8-bit samples are restored to 16 bits."));
+        }
+        if to == Target::Aaa {
+            m.instruments.iter_mut().flat_map(|i| &mut i.samples).for_each(|slot| slot.set_rate(slot.rate()));
+            if !amiga_from {
+                report.push(tr("A sound is on the left, on the right or on both: panning goes to the nearest.").to_string());
+            }
         }
     }
     Converted { module: m, report }
@@ -306,6 +321,11 @@ fn shift_notes_by_relative(from: &Module, m: &mut Module) {
 
 /// The notes and rest of a Scream Tracker or Impulse Tracker song, as a FastTracker 2 module.
 pub fn from_song(song: &Song) -> Module {
+    if song.format == super::Format::Med {
+        let mut m = from_song(&Song { format: super::Format::Xm, ..super::load_med::plain(song) });
+        m.flags = 0;
+        return m;
+    }
     let channels = song.channels.clamp(1, 32);
     let mut m = Module::new(Target::Pc(channels));
     m.set_title(&song.title);
@@ -356,7 +376,7 @@ pub fn from_song(song: &Song) -> Module {
         let name = song.instruments.get(i).map(|x| x.name.clone());
         match sample_index.and_then(|s| song.samples.get(s)).filter(|s| !s.data.is_empty()) {
             Some(s) => {
-                let semis = 12.0 * (f64::from(s.base_rate.max(1.0)) / 8363.0).log2();
+                let semis = 12.0 * (f64::from(s.base_rate.max(1.0)) / 8363.0).log2() + f64::from(s.relative) + f64::from(s.finetune) / 128.0;
                 let (rel, fine) = (semis.floor(), ((semis - semis.floor()) * 128.0).round());
                 let mut slot = Slot { data: s.data.clone(), wide: true, volume: s.volume.min(64), relative: rel.clamp(-96.0, 95.0) as i8, finetune: fine.clamp(-128.0, 127.0) as i8, pan: s.pan.unwrap_or(128), kind: 16, ..Slot::empty() };
                 slot.sustain = s.sustain.filter(|(a, b, _)| b > a).map(|(a, b, kind)| (a, b, kind == super::Loop::PingPong));
@@ -406,7 +426,10 @@ pub(crate) fn fx_to_xm(fx: Fx) -> (u8, u8) {
         Fx::Finetune(p) => (14, 0x50 | p.min(15)),
         Fx::PatternLoop(p) => (14, 0x60 | p.min(15)),
         Fx::TremoloWave(p) => (14, 0x70 | p.min(15)),
+        Fx::Mark(p) => (14, 0x80 | p.min(15)),
         Fx::Retrig(p) => (14, 0x90 | p.min(15)),
+        Fx::Again(ticks) => (14, 0x90 | ticks.trailing_zeros().min(15) as u8),
+        Fx::SetPitch => (3, 255),
         Fx::FineVolUp(p) => (14, 0xA0 | p.min(15)),
         Fx::FineVolDown(p) => (14, 0xB0 | p.min(15)),
         Fx::NoteCut(p) => (14, 0xC0 | p.min(15)),

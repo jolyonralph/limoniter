@@ -181,6 +181,21 @@ impl Scsi {
         self.mode & DMA != 0 && self.req && self.target & 7 == self.wires()
     }
 
+    /// The chip's interrupt line.
+    pub fn asks(&self) -> bool {
+        self.irq
+    }
+
+    /// Whether there are this many bytes to be read, or wanted, without the Mac doing more than taking or giving them.
+    pub fn ready(&self, count: usize, writing: bool) -> bool {
+        self.moving_itself()
+            && match self.phase {
+                Phase::DataIn => !writing && self.moving.len() - self.at >= count,
+                Phase::DataOut => writing && self.at - self.moving.len() >= count,
+                phase => (phase as u8 & 1 == 0) == writing,
+            }
+    }
+
     /// A register read, or with `by_itself`, the next byte of a block.
     pub fn read(&mut self, register: u8, by_itself: bool) -> u8 {
         if by_itself && self.moving_itself() && self.wires() & 1 != 0 {

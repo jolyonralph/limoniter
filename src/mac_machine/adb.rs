@@ -207,6 +207,50 @@ impl Adb {
         }
     }
 
+    /// A whole command with its bytes, for the Macs whose small processor takes them so, and what's answered.
+    pub fn command(&mut self, command: u8, data: &[u8]) -> Vec<u8> {
+        let address = command >> 4;
+        match command >> 2 & 3 {
+            3 => return self.answer(command),
+            2 if command & 3 == 3 => {
+                if let Some(device) = [&mut self.keyboard, &mut self.mouse].into_iter().find(|d| d.address == address) {
+                    device.told(data);
+                }
+            }
+            0 => self.begin_again(command),
+            _ => {}
+        }
+        Vec::new()
+    }
+
+    /// Something a device has to say without having been asked, if it's among the ones to be asked: the command it answers, and
+    /// what it says.
+    pub fn poll(&mut self, devices: u16) -> Option<(u8, Vec<u8>)> {
+        let wanted = |device: &Device| devices >> device.address & 1 != 0;
+        let address = if !self.changes.is_empty() && wanted(&self.keyboard) {
+            self.keyboard.address
+        } else if self.mouse_waiting() && wanted(&self.mouse) {
+            self.mouse.address
+        } else {
+            return None;
+        };
+        let command = address << 4 | 0x0C;
+        Some((command, self.answer(command)))
+    }
+
+    /// A reset of the bus, or a device told to forget what it has.
+    fn begin_again(&mut self, command: u8) {
+        if command & 0x0F == 0 {
+            for device in [&mut self.keyboard, &mut self.mouse] {
+                *device = Device::new(device.home);
+            }
+            // It finds the keys that are held afresh.
+            self.changes = (0..128).filter(|key| self.down >> key & 1 != 0).map(Adb::code).collect();
+        } else if command & 0x0F == 1 && command >> 4 == self.keyboard.address {
+            self.changes.clear();
+        }
+    }
+
     fn ask(&mut self, command: u8) {
         self.others = self.others(command >> 4);
         self.bytes = self.answer(command);
@@ -227,14 +271,7 @@ impl Adb {
                 self.ask(byte);
                 self.asking = byte;
             }
-            0 if byte & 3 == 0 => {
-                for device in [&mut self.keyboard, &mut self.mouse] {
-                    *device = Device::new(device.home);
-                }
-                // It finds the keys that are held afresh.
-                self.changes = (0..128).filter(|key| self.down >> key & 1 != 0).map(Adb::code).collect();
-            }
-            0 if byte & 3 == 1 && byte >> 4 == self.keyboard.address => self.changes.clear(),
+            0 => self.begin_again(byte),
             _ => {}
         }
     }

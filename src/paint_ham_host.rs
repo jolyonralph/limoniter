@@ -287,7 +287,7 @@ mod tests {
         f.size_fixed = false;
         f.aspect = 0.5;
         let mut p = Page::new(f);
-        p.ham_load_values((0..256).map(|i| ((i * 7) % 64) as u8).collect());
+        p.ham_load_values((0..256).map(|i| ((i * 7) % 64) as u16).collect());
         let bytes = crate::paint::files::iff_bytes(&p, None).unwrap();
         let dir = std::env::temp_dir().join(format!("limoniter-ham-open-{}-{name}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();

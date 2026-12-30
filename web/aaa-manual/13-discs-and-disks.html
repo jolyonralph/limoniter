@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>13. Discs and disks · The AAA Programming Manual</title>
+  <meta name="description" content="13. Discs and disks">
+  <link rel="canonical" href="https://limoniter.com/aaa-manual/13-discs-and-disks.html">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://limoniter.com/aaa-manual/13-discs-and-disks.html">
+  <meta property="og:site_name" content="Limoniter">
+  <meta property="og:title" content="13. Discs and disks · The AAA Programming Manual">
+  <meta property="og:description" content="13. Discs and disks">
+  <meta property="og:image" content="https://limoniter.com/images/social.png">
+  <link rel="icon" type="image/png" href="../images/icon.png">
+  <link rel="stylesheet" href="../css/style.css">
+  <script src="../js/main.js" defer></script>
+</head>
+<body>
+  <!-- Made from data/aaa-manual/13-discs-and-disks.md by tools/make-howtocode.py. Change that file, not this one. -->
+  <a class="skip" href="#main">Skip to the content</a>
+
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="../index.html">
+        <img src="../images/icon.png" alt="" width="32" height="32">
+        <span>Limoniter</span>
+      </a>
+      <button class="menu-button" aria-expanded="false" aria-controls="nav">Menu</button>
+      <nav id="nav" class="nav">
+        <a href="../index.html#ide">IDE</a>
+        <a href="../index.html#features">Everyday work</a>
+        <a href="../index.html#retro">Older computers</a>
+        <a href="../index.html#machines">Machines</a>
+        <a href="../index.html#send">Send to device</a>
+        <a href="../index.html#screens">Screenshots</a>
+        <a href="../index.html#get">Download</a>
+        <a href="../whats-new.html">What's new</a>
+        <a href="index.html">Guide</a>
+        <a href="https://github.com/jolyonralph/limoniter" class="nav-github">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="section article guide">
+    <div class="wrap guide-layout">
+      <nav class="guide-pages" aria-label="The guide">
+        <p class="guide-pages-title">The AAA Programming Manual</p>
+        <ol>
+<li><a href="index.html">The AAA Programming Manual</a></li>
+<li><a href="01-introduction.html">1. Introduction</a></li>
+<li><a href="02-the-machine.html">2. The machine</a></li>
+<li><a href="03-a-first-program.html">3. A first program, with the system</a></li>
+<li><a href="04-drawing-and-pixels.html">4. Drawing and pixels</a></li>
+<li><a href="05-programs-for-every-amiga.html">5. Programs for every Amiga</a></li>
+<li><a href="06-taking-the-hardware.html">6. Taking the hardware</a></li>
+<li><a href="07-the-display.html">7. The display</a></li>
+<li><a href="08-the-copper.html">8. The copper</a></li>
+<li><a href="09-the-blitter.html">9. The blitter</a></li>
+<li><a href="10-sprites-and-the-overlay.html">10. Sprites and the overlay</a></li>
+<li><a href="11-sound.html">11. Sound</a></li>
+<li><a href="12-genlock.html">12. Genlock</a></li>
+<li><a href="13-discs-and-disks.html" aria-current="page">13. Discs and disks</a></li>
+<li><a href="14-the-dsp.html">14. The DSP3210</a></li>
+<li><a href="15-speed-and-timing.html">15. Speed and timing</a></li>
+<li><a href="16-converting-aa-games-and-demos.html">16. Converting AA games and demos</a></li>
+<li><a href="17-registers.html">17. Index of registers</a></li>
+<li><a href="18-calls.html">18. Index of calls</a></li>
+<li><a href="19-what-isnt-certain.html">19. What isn&#x27;t certain</a></li>
+        </ol>
+      </nav>
+      <div class="guide-page">
+        <p class="back"><a href="../index.html">‹ Limoniter</a></p>
+        <h1>13. Discs and disks</h1>
+        <div class="article-lead">
+
+        </div>
+<nav class="contents" aria-label="On this page">
+<ul>
+<li><a href="#the-cd-rom-drive">The CD-ROM drive</a></li>
+<li><a href="#floppies">Floppies</a></li>
+<li><a href="#the-hard-disk">The hard disk</a></li>
+</ul>
+</nav>
+<h2 id="the-cd-rom-drive">The CD-ROM drive</h2>
+<p>Both machines have one, a double-speed drive: 150 blocks of data a second, which is 300K. It plays audio discs, and discs with both.</p>
+<p><strong>It isn't Commodore's.</strong> Their plans had SCSI. This is a small port of our own, so a program that goes by <code>cd.device</code> or by files will outlive one that goes to the port.</p>
+<h3 id="files">Files</h3>
+<p>A disc of data is <code>CD0:</code>. Open files on it. With the system running there's no better way.</p>
+<h3 id="cd-device">cd.device</h3>
+<p>It takes the requests that the CD32's took, with the same numbers. <a href="examples/ch13_cdplay.s"><code>examples/ch13_cdplay.s</code></a> runs from a Shell, lists what's on a disc, and plays its first track of sound for ten seconds:</p>
+<div class="code-block"><pre><code>Track 1 begins at block 0: data
+Track 2 begins at block 217: sound
+Playing track 2.</code></pre></div>
+<p>What's on the disc is <code>CD_TOCLSN</code> (35). It fills in entries of six bytes. The first is about all of it, and the rest are a track each:</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Byte</th>
+<th scope="col">The first</th>
+<th scope="col">The others</th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">0</th>
+<td>the first track</td>
+<td>bit 6: it's data</td>
+</tr>
+<tr>
+<th scope="row">1</th>
+<td>the last</td>
+<td>its number</td>
+</tr>
+<tr>
+<th scope="row">2–5</th>
+<td>where the disc ends</td>
+<td>where it begins</td>
+</tr>
+</tbody></table></div>
+<p>Playing is <code>CD_PLAYTRACK</code> (37): the track in <code>io_Offset</code> and how many in <code>io_Length</code>. <strong>It's answered when it's over.</strong> So send it with <code>SendIO</code> and go on, and end it with <code>AbortIO</code> and <code>WaitIO</code>.</p>
+<h3 id="on-the-hardware">On the hardware</h3>
+<p>Longwords from <code>$D80100</code>. Read <code>+0</code>, and if it isn't <code>CDRM</code> there's no drive. To play:</p>
+<div class="code-block"><pre><code>	lea	$D80100,a4
+	move.l	#2,$28(a4)		; track 2
+	move.l	$28(a4),$30(a4)		; play from its first block
+	move.l	#$AA,$28(a4)		; the disc's end
+	move.l	$28(a4),$34(a4)		; and stop there
+	move.l	#1,$38(a4)</code></pre></div>
+<p><code>+$3C</code> is then the block that's being played. <strong>That's the clock to run a demo by.</strong> There are 75 a second, and they can't drift from the music, because they are it.</p>
+<p>To read: the block in <code>+$10</code>, how many in <code>+$14</code> (32 at most), 1 in <code>+$1C</code>. When <code>+$1C</code> stops saying 3, put the address in <code>+$18</code> and 3 in <code>+$1C</code>. The rest of the registers are in <a href="17-registers.html">the index</a>.</p>
+<h3 id="music-and-data-together">Music and data together</h3>
+<p>The drive has one head. While it plays it can't read somewhere else, except that sound close to what's playing is there already. A demo that plays from the CD loads everything first.</p>
+<p>A disc with a program on track 1 and music after it is a <strong>mixed-mode</strong> disc, a <code>.bin</code> with a <code>.cue</code>. Limoniter takes those, and both in one ZIP.</p>
+<h2 id="floppies">Floppies</h2>
+<p>The drives are high density: 1.76 MB in Amiga format. A high-density disk turns at half speed, as in Commodore's own drive, so that nothing else need change. A trackdisk.device program sees 22 sectors to a track and not 11.</p>
+<p><strong>If you go to the disk hardware</strong>, ask the drive what it is first, and expect 22 sectors. Bits of <code>ADKCONX</code> choose the rates:</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Bit 7</th>
+<th scope="col">Bit 8</th>
+<th scope="col"></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">0</th>
+<td>1</td>
+<td>ordinary disks at full speed, and high-density ones at half</td>
+</tr>
+<tr>
+<th scope="row">1</th>
+<td>0</td>
+<td>high-density disks at full speed</td>
+</tr>
+</tbody></table></div>
+<p>Old loaders that read raw tracks work. Mary's other new ways of reading a disk aren't emulated, except the CD's sound.</p>
+<h2 id="the-hard-disk">The hard disk</h2>
+<p>Its port is at <code>$D80000</code>, and it's the simplest that could be: a block's number, how many, an address and a command. Programs should go through AmigaDOS.</p>
+<p>---</p>
+        <nav class="pager" aria-label="Back and next">
+<a class="pager-back" href="12-genlock.html"><span>Back</span>12. Genlock</a>
+<a class="pager-next" href="14-the-dsp.html"><span>Next</span>14. The DSP3210</a>
+        </nav>
+      </div>
+    </div>
+  </main>
+
+  <footer class="bottom">
+    <div class="wrap bottom-inner">
+      <p><img src="../images/icon.png" alt="" width="20" height="20"> The AAA Programming Manual is CC0: copy it, change it, use it for anything. Limoniter is free software under the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>.</p>
+      <p><a href="../index.html#name">Why is it called Limoniter?</a> · <a href="https://github.com/jolyonralph/limoniter">GitHub</a> · <a href="../features.html">Full feature list</a> · <a href="../formats.html">File formats</a> · <a href="../whats-new.html">What's new</a> · <a href="../compare.html">How it compares</a></p>
+    </div>
+  </footer>
+
+  <dialog class="lightbox" aria-label="Screenshot">
+    <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    <img alt="">
+  </dialog>
+</body>
+</html>

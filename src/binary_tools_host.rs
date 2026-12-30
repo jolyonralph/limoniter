@@ -935,6 +935,35 @@ impl Limoniter {
         }
     }
 
+    /// The AAA Programming Manual: its contents page, shown as it reads.
+    pub(super) fn open_aaa_manual(&mut self) {
+        match crate::aaa_manual::unpacked() {
+            Ok(folder) => {
+                let path = folder.join("README.md");
+                if self.open_path(&path) {
+                    self.docs[self.active].preview_view = settings::PreviewView::Full;
+                }
+            }
+            Err(problem) => self.message("The AAA Programming Manual", problem),
+        }
+    }
+
+    /// The manual's examples, and the files they include, copied into a folder chosen, which then opens as a project.
+    pub(super) fn copy_aaa_manual_examples(&mut self) {
+        let Some(folder) = crate::sys_dialogs::folder_dialog().set_title(crate::i18n::tr("A folder for the examples")).pick_folder() else { return };
+        match crate::aaa_manual::copy_examples(&folder) {
+            Ok(copied) => {
+                self.open_folder(&folder);
+                let first = folder.join("ch06_start.s");
+                if first.is_file() {
+                    self.open_path(&first);
+                }
+                self.message("The AAA Programming Manual", crate::i18n::tf!("{copied} files copied. ch06_start.s is the smallest whole program for the hardware, and ch03_screen.s with the system: F9 builds them and runs them, with the Amiga set to one with the AAA chips. Files that were there already were left as they were."));
+            }
+            Err(problem) => self.message("The AAA Programming Manual", problem),
+        }
+    }
+
     /// How To Code's examples, and what they include, copied into a folder chosen, which then opens as a project.
     pub(super) fn copy_how_to_code_examples(&mut self) {
         let Some(folder) = crate::sys_dialogs::folder_dialog().set_title(crate::i18n::tr("A folder for the examples")).pick_folder() else { return };

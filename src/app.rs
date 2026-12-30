@@ -115,6 +115,8 @@ enum Command {
     HowToCode2600Examples,
     HowToCodeBbc,
     HowToCodeBbcExamples,
+    AaaManual,
+    AaaManualExamples,
     New,
     Open,
     Save,
@@ -784,6 +786,8 @@ impl Command {
                 | Command::HowToCode2600Examples
                 | Command::HowToCodeBbc
                 | Command::HowToCodeBbcExamples
+                | Command::AaaManual
+                | Command::AaaManualExamples
                 | Command::AmigaBootDisk
                 | Command::NewImage
                 | Command::OpenUrl
@@ -1169,6 +1173,8 @@ struct Document {
     text: TextBuffer,
     hex: HexBuffer,
     path: Option<PathBuf>,
+    /// The packed file this is the contents of, for what lies beside it.
+    unpacked_from: Option<PathBuf>,
     untitled: String,
     hex_mode: bool,
     /// Why it opened read-only by itself: it's this kind of file (`crate::fragile_files`), whose bytes a change by hand
@@ -1295,6 +1301,8 @@ struct Document {
     autodj: Option<Box<autodj_tab_host::AutoDjTab>>,
     /// The built-in Macintosh's own tab, switched on with no disk in front (see `mac_host`).
     mac_tab: bool,
+    /// The saved machine it's the tab of, if it's one's.
+    mac_saved: Option<Box<crate::machine_store::Saved>>,
     /// A magazine's PDF shown as pages to draw boxes round listings on, read into programs (Load from paper).
     paper: Option<Box<crate::paper_tab::PaperTab>>,
     /// A stretch of text inside a binary file, edited here as if it were a file of its own (see `text_block_host`).
@@ -1365,6 +1373,7 @@ impl Document {
             language: Language::Auto,
             resolved_syntax: None,
             disk_stamp: None,
+            unpacked_from: None,
             text: TextBuffer::default(),
             hex: HexBuffer::default(),
             path: None,
@@ -1428,6 +1437,7 @@ impl Document {
             catalogue: None,
             autodj: None,
             mac_tab: false,
+            mac_saved: None,
             tab_cover: crate::tab_cover::TabCover::default(),
             listing: None,
         }
@@ -1943,10 +1953,10 @@ struct FindState {
     keep_backups: bool,
 }
 
-/// Whether a file is a page of one of the How To Code guides Limoniter unpacks into its data folder.
+/// Whether a file is a page of one of the guides Limoniter unpacks into its data folder.
 fn is_guide_page(path: &Path) -> bool {
     let Some(data) = crate::settings::data_folder() else { return false };
-    path.extension().is_some_and(|ending| ending.eq_ignore_ascii_case("md")) && ["howtocode", "howtocode-spectrum", "howtocode-2600", "howtocode-bbc"].iter().any(|guide| path.starts_with(data.join(guide)))
+    path.extension().is_some_and(|ending| ending.eq_ignore_ascii_case("md")) && ["howtocode", "howtocode-spectrum", "howtocode-2600", "howtocode-bbc", "aaa-manual"].iter().any(|guide| path.starts_with(data.join(guide)))
 }
 
 /// The About box. Returns whether OK was clicked, and whether the list of what Limoniter can do was asked for.
@@ -2256,6 +2266,8 @@ pub struct Limoniter {
     paint_prefs: paint_host::PaintPrefs,
     /// The tracker's Convert box.
     tracker_convert: Option<Box<tracker_host::ConvertBox>>,
+    tracker_aaa: Option<Box<tracker_aaa_host::AaaBox>>,
+    tracker_program: Option<Box<tracker_program_host::ProgramBox>>,
     /// The box that makes samples of a synthesizer's sound.
     sample_maker: Option<Box<sample_maker_host::SampleMaker>>,
     take_box: Option<Box<synth_record_host::TakeBox>>,
@@ -2277,6 +2289,7 @@ pub struct Limoniter {
     inslib_frame: u64,
     /// Tabs in windows of their own, the layout last written for them, and whether the kept layout has been opened.
     popouts: crate::popout::Popouts,
+    full_screen_machine: full_screen_host::FullScreen,
     popouts_saved: String,
     popouts_started: bool,
     /// Whether a window has been made this run (or one read back), so an empty layout is worth writing.
@@ -2527,7 +2540,7 @@ pub struct Limoniter {
     music_note: Option<String>,
     /// Music being saved as a WAV, in the background: what's said when it's done.
     /// Whether a document (by id and version) is a module rather than a sound file, worked out once.
-    music_is_module: Option<(u64, u64, bool)>,
+    music_is_module: Option<(u64, u64, bool, bool)>,
     midi_seen: midi_host::Seen,
     /// The project in front. Others open at the same time wait behind it, in `project_bar` (projectbar22).
     project: Option<Project>,
@@ -3055,6 +3068,8 @@ impl Limoniter {
             colour_picker: None,
             paint_prefs: paint_host::PaintPrefs::from_settings(&settings),
             tracker_convert: None,
+            tracker_aaa: None,
+            tracker_program: None,
             sample_maker: None,
             take_box: None,
             module_maker: None,
@@ -3069,6 +3084,7 @@ impl Limoniter {
             inslib_acted: None,
             inslib_frame: 0,
             popouts: Default::default(),
+            full_screen_machine: Default::default(),
             popouts_saved: String::new(),
             popouts_started: false,
             popouts_live: false,
@@ -3555,6 +3571,9 @@ impl Limoniter {
         if doc.hex_mode && (crate::tracker::pc_format(&doc.hex.read(0, 64)).is_some() || crate::midi_file::looks_like(&doc.hex.read(0, 16))) {
             return Some(preview::Kind::Module);
         }
+        if doc.hex_mode && crate::chiptune::tfmx::recognised(&doc.hex.read(0, 16)) {
+            return Some(preview::Kind::Module);
+        }
         if doc.hex_mode && crate::sound::recognised(&doc.hex.read(0, 64), &doc.name()) {
             return Some(preview::Kind::Sound);
         }
@@ -3810,6 +3829,7 @@ impl Limoniter {
         let cruncher = decrunched.found.name.clone();
         self.print_status = crate::i18n::tf!("{name} was crunched with {cruncher} ({} bytes): it's open as what it holds, {} bytes, read-only.", bytes.len(), decrunched.bytes.len());
         let mut doc = Document::from_image_file(format!("{cruncher} \u{203A} {name}"), decrunched.bytes, None);
+        doc.unpacked_from = Some(path.to_path_buf());
         doc.preview_view = self.opening_view(Some(Path::new(&name)), doc.picture.is_some() || matches!(Self::preview_kind(&doc), Some(preview::Kind::Module | preview::Kind::Sound | preview::Kind::Document)) || Self::amos_or_stos(&doc));
         self.note_recent_file(path);
         if self.docs.len() == 1 && self.docs[0].is_blank() {
@@ -6222,6 +6242,8 @@ impl Limoniter {
             Command::HowToCode2600Examples => self.copy_how_to_code_2600_examples(),
             Command::HowToCodeBbc => self.open_how_to_code_bbc(),
             Command::HowToCodeBbcExamples => self.copy_how_to_code_bbc_examples(),
+            Command::AaaManual => self.open_aaa_manual(),
+            Command::AaaManualExamples => self.copy_aaa_manual_examples(),
             Command::Formatters => {
                 crate::ext_formatters::look_again();
                 self.formatters_open = true;
@@ -6988,7 +7010,7 @@ impl Limoniter {
         }
         let ctx = ui.ctx().clone();
         // Command with a letter is the Mac's own while it has the keyboard, as Ctrl+S there saves and Ctrl+W closes.
-        if mac_host::has_keys(&ctx) || pc_host::has_keys(&ctx) {
+        if mac_host::has_keys(&ctx) || pc_host::has_keys(&ctx) || amiga_machine_host::has_keys(&ctx) {
             return;
         }
         // So is every key, the function keys too, while a machine in a core has them (its screen was clicked): in a
@@ -10317,6 +10339,7 @@ impl Limoniter {
             || self.busy.waiting()
             || self.gif_box_busy()
             || self.videos.busy()
+            || self.amiga_video_busy()
             || self.converting.busy()
             || self.limamp.museum.working()
             || crate::backdrop::busy()
@@ -10401,6 +10424,13 @@ impl Limoniter {
                         tab.sampler = true;
                         tab.editor.sample = value.parse().unwrap_or(1);
                     }
+                }
+                "tracker-aaa" => self.open_aaa_box(self.active),
+                "tracker-program" => {
+                    if let Some(tab) = self.tracker_tab() {
+                        tab.editor.sample = value.parse().unwrap_or(1);
+                    }
+                    self.open_program_box(self.active);
                 }
                 // The tracker's look for a picture: "1990" or "new" (not remembered).
                 "tracker-look" => {
@@ -10991,6 +11021,12 @@ impl Limoniter {
                             if extra.contains("brush") {
                                 self.paint_demo_brush();
                             }
+                            if extra.contains("raw") {
+                                self.paint_act(paint_host::PaintAct::ExportRaw);
+                            }
+                            if extra.contains("sprites") {
+                                self.paint_act(paint_host::PaintAct::ExportSprites);
+                            }
                             if extra.contains("mask") {
                                 self.paint_mask_demo();
                             }
@@ -11068,6 +11104,7 @@ impl Limoniter {
                         self.pop_out_doc(index, Default::default());
                     }
                 }
+                "machine-full-screen" => self.full_screen_for_screenshot(value),
                 "pop-out-terminals" => self.pop_out_panel(crate::popout::Held::Terminals),
                 "beside" => {
                     // Another file opened beside the one in front.
@@ -11401,10 +11438,21 @@ impl Limoniter {
                 }
                 // The same for a PC floppy or .COM and the built-in PC; "pc-type" types on it (\n for Enter).
                 "run-pc" => {
-                    if let Ok(Some(run)) = self.runnable() {
+                    if let Some(disk) = self.pc_hard_disk_in_front() {
+                        self.start_pc_hard_disk(&disk);
+                    } else if let Ok(Some(run)) = self.runnable() {
                         self.run_on(run_host::Target::Pc, run);
                     }
                     self.run_frames_for_screenshot(value.parse().unwrap_or(300));
+                }
+                // The same for an Amiga floppy or program and the built-in Amiga.
+                "run-amiga" => self.amiga_screenshot_step(value),
+                // Source stopped at a line's breakpoint in it, once it has run for a number of frames: "LINE,FRAMES".
+                "debug-amiga" => self.amiga_debug_screenshot_step(value),
+                // The box of floppy drives open on whichever machine's in front, and drives added to an Amiga: "1 2".
+                "disks" => {
+                    crate::floppy_drives::OPEN.store(true, Ordering::Relaxed);
+                    self.amiga_add_drives_for_screenshot(value);
                 }
                 "pc-type" => {
                     for session in &mut self.running.sessions {
@@ -12069,6 +12117,7 @@ impl eframe::App for Limoniter {
 
     /// If drawing a frame ever fails, the very latest edits are written out before anything else happens.
     fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
+        self.full_screen_look(frame);
         recovery::IN_FRAME.store(true, Ordering::SeqCst);
         let attempt = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.draw_frame(ui)));
         recovery::IN_FRAME.store(false, Ordering::SeqCst);
@@ -12206,6 +12255,7 @@ impl Limoniter {
         self.inslib_frame = ui.ctx().cumulative_frame_nr();
         let ctx = ui.ctx().clone();
         self.popout_settle(&ctx);
+        self.full_screen_step(&ctx);
         // The window at the size chosen; the text's own size is kept apart (see `text_view_options`).
         if (ctx.zoom_factor() - self.window_scale).abs() > 0.001 {
             ctx.set_zoom_factor(self.window_scale);
@@ -12300,6 +12350,9 @@ impl Limoniter {
         self.keys_capture(&ctx);
         // A machine in a core that has the keyboard (its screen was clicked) takes every key after that, the Amiga's
         // F1 to F10 too: none is one of Limoniter's own until something else is clicked.
+        if crate::full_screen::key(&ctx, false) {
+            crate::full_screen::ask(&ctx);
+        }
         let machine_keys = self.retro_has_keys(&ctx);
         if !machine_keys {
             self.limoniter_keys(ui, &ctx);
@@ -12373,16 +12426,7 @@ impl Limoniter {
             self.assistant_panel(ui);
             // A machine in a window of its own, or in the Machines panel, isn't drawn here as well.
             if !self.front_machine_popped() && !self.machines_panel_has_front() {
-                self.machine_panel(ui);
-                self.atari2600_panel(ui);
-                self.retro_panel(ui);
-                self.vectrex_panel(ui);
-                self.micro_panel(ui);
-                self.acorn_panel(ui);
-                self.archimedes_panel(ui);
-                self.mac_panel(ui, false);
-                self.pc_panel(ui);
-                self.teaching_panel(ui);
+                self.machine_panels(ui, false);
             }
             self.remote_debug_panel(ui);
             self.st_profile_panel(ui);
@@ -12552,6 +12596,7 @@ impl Limoniter {
         self.c64_tools_windows(&ctx);
         self.c64_hw_windows(&ctx);
         self.draw_popouts(&ctx);
+        self.draw_full_screen(&ctx);
         self.recovery_tick(&ctx);
         let doc = &self.docs[self.active];
         if !doc.hex_mode && !doc.placeholder && doc.scanning.is_none() {
@@ -13476,6 +13521,8 @@ mod arc_host;
 mod mac_host;
 #[path = "pc_host.rs"]
 mod pc_host;
+#[path = "amiga_machine_host.rs"]
+mod amiga_machine_host;
 
 /// Whether a built-in Acorn machine takes this kind of file for this machine (for the test that keeps every target
 /// machine runnable).
@@ -13643,6 +13690,10 @@ mod paint_zx_host;
 mod paint_screen;
 #[path = "tracker_screen.rs"]
 mod tracker_screen;
+#[path = "tracker_aaa_host.rs"]
+mod tracker_aaa_host;
+#[path = "tracker_program_host.rs"]
+mod tracker_program_host;
 #[path = "tracker_host.rs"]
 mod tracker_host;
 #[path = "tracker_midi.rs"]
@@ -13727,6 +13778,8 @@ mod workspace_host;
 mod project_settings_host;
 #[path = "project_close_host.rs"]
 mod project_close_host;
+#[path = "full_screen_host.rs"]
+mod full_screen_host;
 #[path = "popout_host.rs"]
 mod popout_host;
 #[path = "project_bar_host.rs"]

@@ -49,7 +49,7 @@ pub fn report_of(head: &[u8], name: &str, size: u64, open: crate::file_kinds_med
             None => unread("Atari ST music", &t("The file couldn't be read.")),
         });
     }
-    if crate::chiptune::is_vgm_or_ay(head, name) {
+    if crate::chiptune::is_vgm_ay_or_tfmx(head, name) {
         return Some(match whole(open).map(|b| crate::chiptune::open(&b, name)) {
             Some(Ok(file)) => from_sections("Chip music", file.info.sections()),
             Some(Err(e)) => unread("Chip music", &e),

@@ -14,6 +14,7 @@ use std::sync::Arc;
 
 mod c64;
 mod sid_play;
+pub mod tfmx;
 pub mod songlengths;
 mod vgm;
 mod ym_play;
@@ -268,6 +269,7 @@ enum Kind {
     Ym(Arc<ym_play::YmFile>),
     Vgm(Arc<vgm::VgmFile>),
     Ay(Arc<zxay::AyFile>),
+    Tfmx(Arc<tfmx::TfmxFile>),
 }
 
 /// A chip tune file read, ready to be played a song at a time.
@@ -276,7 +278,7 @@ pub struct ChipFile {
     pub info: Info,
 }
 
-/// Whether a file's name or first bytes say it's chip music this player plays: SID, YM, VGM, VGZ or AY.
+/// Whether a file's name or first bytes say it's chip music this player plays: SID, YM, VGM, VGZ, AY or TFMX.
 pub fn recognised(head: &[u8], name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     crate::sid::looks_like(head)
@@ -284,11 +286,18 @@ pub fn recognised(head: &[u8], name: &str) -> bool {
         || head.starts_with(b"Vgm ")
         || head.starts_with(b"ZXAY")
         || (crate::st_music::is_ym(head) && head.starts_with(b"YM"))
+        || tfmx::recognised(head)
+        || tfmx::named_as_music(name)
 }
 
 /// Whether the bytes (and name) are SNDH, which needs a 68000 core that Limoniter doesn't have yet.
 pub fn is_sndh(name: &str) -> bool {
     crate::st_music::named_as_sndh(name)
+}
+
+/// A file's bytes with what's kept in another file beside it, for the music that comes in two: TFMX's samples.
+pub fn with_its_samples(path: Option<&std::path::Path>, bytes: Vec<u8>) -> Vec<u8> {
+    path.and_then(|path| tfmx::with_samples(path, &bytes)).unwrap_or(bytes)
 }
 
 /// Reads a file.
@@ -309,12 +318,17 @@ pub fn open(bytes: &[u8], name: &str) -> Result<ChipFile, String> {
         let info = file.info();
         return Ok(ChipFile { kind: Kind::Vgm(Arc::new(file)), info });
     }
+    if tfmx::is_whole(bytes) || tfmx::is_music(bytes) || tfmx::named_as_music(&lower) {
+        let file = Arc::new(tfmx::TfmxFile::read(bytes)?);
+        let info = file.info();
+        return Ok(ChipFile { kind: Kind::Tfmx(file), info });
+    }
     if lower.ends_with(".ym") || bytes.starts_with(b"YM") || bytes.starts_with(b"MIX1") || (bytes.len() > 7 && &bytes[2..5] == b"-lh") {
         let file = ym_play::YmFile::read(bytes)?;
         let info = file.info();
         return Ok(ChipFile { kind: Kind::Ym(Arc::new(file)), info });
     }
-    Err(crate::i18n::tr("This isn't chip music Limoniter plays (SID, YM, VGM, VGZ or AY).").into())
+    Err(crate::i18n::tr("This isn't chip music Limoniter plays (SID, YM, VGM, VGZ, AY or TFMX).").into())
 }
 
 impl ChipFile {
@@ -325,6 +339,7 @@ impl ChipFile {
             Kind::Ym(file) => file.setup()?,
             Kind::Vgm(file) => file.setup()?,
             Kind::Ay(file) => file.setup(song)?,
+            Kind::Tfmx(file) => file.setup(song)?,
         };
         Ok(Player::new(setup, rate))
     }
@@ -354,9 +369,9 @@ pub fn sndh_says() -> String {
 }
 
 /// Whether the bytes or name are a VGM, VGZ or AY file (the kinds the previews don't already show).
-pub fn is_vgm_or_ay(head: &[u8], name: &str) -> bool {
+pub fn is_vgm_ay_or_tfmx(head: &[u8], name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
-    head.starts_with(b"Vgm ") || head.starts_with(b"ZXAY") || [".vgm", ".vgz", ".ay"].iter().any(|e| lower.ends_with(e))
+    head.starts_with(b"Vgm ") || head.starts_with(b"ZXAY") || [".vgm", ".vgz", ".ay"].iter().any(|e| lower.ends_with(e)) || tfmx::recognised(head) || tfmx::named_as_music(name)
 }
 
 /// The small file beside the settings that keeps where the Songlengths database is.

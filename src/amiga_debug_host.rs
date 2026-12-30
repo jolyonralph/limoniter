@@ -86,20 +86,21 @@ impl Limoniter {
     /// While an Amiga program from the document in front is being debugged: where it's stopped, its registers and
     /// the rest, and the buttons, in the debugger's panel beside the source.
     pub(super) fn amiga_debug_panel(&mut self, ui: &mut Ui, doc_id: u64) {
-        let assembly = self.running.assembled.as_ref().filter(|c| c.doc_id == doc_id).map(|c| c.assembly.clone());
+        // The built-in Amiga's program is as it was assembled for the run, and any document that's a part of it can be in
+        // front; in another emulator it's the document's own.
+        let run = debugging_of(&mut self.running.sessions, doc_id).and_then(|(_, debug)| debug.remote.amiga.as_ref()?.assembly.clone());
+        let parts = self.parts_of(doc_id, run.as_deref());
+        let assembly = run.or_else(|| self.running.assembled.as_ref().filter(|c| c.doc_id == doc_id).map(|c| c.assembly.clone()));
         let breakpoints = self.amiga_breakpoints(doc_id);
-        let doc_index = self.docs.iter().position(|d| d.id == doc_id);
-        let cursor = doc_index.and_then(|i| assembly.as_ref().and_then(|a| a.address_of(0, self.docs[i].text.caret_line)));
+        let (doc_index, file) = parts.iter().copied().find(|(index, _)| *index == self.active).map_or((self.docs.iter().position(|d| d.id == doc_id), 0), |(index, file)| (Some(index), file));
+        let cursor = doc_index.and_then(|i| assembly.as_ref().and_then(|a| a.address_of(file, self.docs[i].text.caret_line)));
+        let marked: Vec<(usize, crate::text_buffer::CodeMarks)> = parts.iter().filter_map(|(index, file)| Some((*file, self.docs[*index].text.code.as_deref()?.clone()))).collect();
         let mut code = doc_index.and_then(|i| self.docs[i].text.code.take());
         let line_texts: std::collections::BTreeMap<usize, String> = match (doc_index, &code) {
             (Some(i), Some(code)) => code.breakpoints.iter().filter(|l| **l < self.docs[i].text.line_count()).map(|l| (*l, self.docs[i].text.line(*l).to_string())).collect(),
             _ => Default::default(),
         };
-        let found = self.running.sessions.iter_mut().find_map(|s| match &mut s.kind {
-            SessionKind::App { debug: Some(d), .. } if d.doc_id == doc_id => Some((s.target.clone(), d)),
-            _ => None,
-        });
-        let Some((target, debugging)) = found else {
+        let Some((target, debugging)) = debugging_of(&mut self.running.sessions, doc_id) else {
             if let (Some(i), Some(code)) = (doc_index, code) {
                 self.docs[i].text.code = Some(code);
             }
@@ -109,13 +110,15 @@ impl Limoniter {
         remote.check();
         let mut shown = remote.amiga.take().unwrap_or_default();
         let mut asks: Vec<Ask> = Vec::new();
+        // The built-in Amiga's own debugger, which judges the marks' rules itself.
+        let inside = shown.live.clone();
         // A new stop: the one before is kept, for what's changed to stand out, and a breakpoint's condition is
         // tested, carrying straight on if it isn't true.
         if let Some(now) = remote.stopped.as_ref().and_then(|s| s.amiga.as_deref()).cloned() {
             let new = shown.now.as_ref().map(|n| n.serial) != Some(now.serial);
             if new {
                 shown.before = shown.now.take();
-                if let (Some(code), Some(assembly), Some(source)) = (&code, &assembly, now.source)
+                if let (None, Some(code), Some(assembly), Some(source)) = (&inside, &code, &assembly, now.source)
                     && let Some((0, line)) = assembly.line_at(source)
                     && code.breakpoints.contains(&line)
                     && let Some(condition) = code.conditions.get(&line)
@@ -139,12 +142,18 @@ impl Limoniter {
             }
             shown.now = Some(now);
         }
-        if shown.breakpoints.as_ref() != Some(&breakpoints) {
+        if inside.is_some() {
+            let marks = own_marks(&marked, assembly.as_deref(), &shown);
+            if shown.marks.as_ref() != Some(&marks) {
+                shown.marks = Some(marks.clone());
+                asks.push(Ask::Amiga(AmigaAsk::Marks(Box::new(marks))));
+            }
+        } else if shown.breakpoints.as_ref() != Some(&breakpoints) {
             shown.breakpoints = Some(breakpoints.clone());
             asks.push(Ask::Amiga(AmigaAsk::Breakpoints(breakpoints)));
         }
         // The addresses whose writing stops it, once it's known where the program is.
-        if let (Some(code), Some(now)) = (&code, &shown.now) {
+        if let (None, Some(code), Some(now)) = (&inside, &code, &shown.now) {
             let labels = assembly.as_ref().map(|a| crate::amiga_debug::relocate_symbols(&a.symbols, &shown.program, &now.bases));
             let watches = write_watches(code, labels.as_ref());
             if shown.watches.as_ref() != Some(&watches) {
@@ -154,8 +163,21 @@ impl Limoniter {
         }
         let stopped = remote.stopped.clone();
         let problem = remote.problem.clone();
-        let waiting = shown.now.is_none();
+        let waiting = shown.now.is_none() && inside.is_none();
+        let (mut loaded, mut ended) = (true, None);
+        if let Some(live) = &inside {
+            let live = live.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            (loaded, ended) = (live.loaded, live.ended.clone());
+            if let (Some(code), Some(assembly)) = (code.as_mut(), &assembly) {
+                let counts: Vec<(usize, u64)> = code.hit_rules.keys().filter_map(|line| Some((*line, *live.hits.get(&assembly.address_of(file, *line)?)?))).collect();
+                code.hit_counts.extend(counts);
+            }
+        }
+        // The built-in Amiga's stays out of the way until there's something to stop for.
+        let any = marked.iter().any(|(_, code)| !code.breakpoints.is_empty() || !code.watchpoints.is_empty());
+        let open = inside.is_none() || stopped.is_some() || shown.open.unwrap_or(any);
         let mut pause = false;
+        if open {
         Panel::right("remote-debug").default_size(400.0).resizable(true).frame(egui::Frame::new().fill(theme::field()).inner_margin(egui::Margin::symmetric(8, 6))).show(ui, |ui| {
             ui.label(RichText::new(crate::i18n::tf!("Debugging in {target}")).color(theme::text_dim()).size(12.5));
             ui.separator();
@@ -179,37 +201,185 @@ impl Limoniter {
                     None => {
                         ui.horizontal(|ui| {
                             ui.label(crate::i18n::tr("Running"));
+                            if !loaded && !shown.program.hunks.is_empty() {
+                                ui.label(RichText::new(crate::i18n::tr("The program hasn't started")).color(theme::text_dim()).size(12.0));
+                            }
                             pause = ui.small_button(crate::i18n::tr("Pause")).on_hover_text(crate::i18n::tr("Stops it where it is")).clicked();
                         });
                         ui.add(egui::Label::new(RichText::new(crate::i18n::tr("Click beside a line's number for a breakpoint; it stops there.")).color(theme::text_faint()).size(11.5)).wrap());
                     }
                 }
+                if let Some(ended) = &ended {
+                    ui.label(RichText::new(ended).color(theme::text_dim()).size(12.0));
+                }
                 if let (Some(code), true) = (code.as_mut(), assembly.is_some()) {
-                    crate::debug_panel::breakpoints(ui, code, &|line| line_texts.get(&line).cloned().unwrap_or_default(), &crate::debug_panel::Support { reads: Err(crate::i18n::tr("The Amiga's debugger watches writes only").into()), rules: Err(crate::i18n::tr("The Amiga's debugger can't judge the value").into()), ..crate::debug_panel::Support::all() });
+                    let support = if inside.is_some() {
+                        crate::debug_panel::Support::all()
+                    } else {
+                        crate::debug_panel::Support { reads: Err(crate::i18n::tr("The Amiga's debugger watches writes only").into()), rules: Err(crate::i18n::tr("The Amiga's debugger can't judge the value").into()), ..crate::debug_panel::Support::all() }
+                    };
+                    crate::debug_panel::breakpoints(ui, code, &|line| line_texts.get(&line).cloned().unwrap_or_default(), &support);
+                }
+                if inside.is_some() {
+                    own_part(ui, &mut shown);
                 }
             });
         });
+        }
         if pause {
             asks.push(Ask::Pause);
         }
         for ask in asks {
             remote.ask(ask);
         }
-        let stopped_line = stopped.as_ref().and_then(|s| s.amiga.as_ref()).and_then(|a| a.source).and_then(|source| assembly.as_ref().and_then(|a| a.line_at(source))).filter(|(file, _)| *file == 0).map(|(_, line)| line);
+        let now = stopped.as_ref().and_then(|s| s.amiga.as_deref());
+        let place = now.and_then(|now| now.source).and_then(|source| assembly.as_ref()?.line_at(source));
+        let dsp = now.and_then(|now| now.dsp.as_deref()).and_then(|dsp| Some((dsp.stopped, assembly.as_ref()?.dsp_line_at(dsp.coming?, &dsp.first)?)));
+        // A new stop is gone to, in whichever part of the program it is, the signal processor's if that's what stopped.
+        let new = now.is_some_and(|now| shown.gone_to != now.serial);
+        shown.gone_to = now.map_or(shown.gone_to, |now| now.serial);
         remote.amiga = Some(shown);
         if let (Some(i), Some(code)) = (doc_index, code) {
             self.docs[i].text.code = Some(code);
         }
-        if let Some(doc) = self.docs.iter_mut().find(|d| d.id == doc_id)
-            && let Some(code) = &mut doc.text.code
-            && code.stopped != stopped_line
+        let go_to = dsp.filter(|(stopped, _)| *stopped).map(|(_, place)| place).or(place);
+        // One that isn't open yet is opened, and marked the next time round.
+        if let (true, Some((there, line))) = (new, go_to)
+            && !parts.iter().any(|(_, file)| *file == there)
+            && let Some(path) = assembly.as_ref().and_then(|a| a.files.get(there)).filter(|path| path.is_file())
         {
-            code.stopped = stopped_line;
-            if let Some(line) = stopped_line {
+            self.go_to_place(&path.to_string_lossy(), line + 1);
+        }
+        for (index, file) in parts {
+            let doc = &mut self.docs[index];
+            let stopped_line = [place, dsp.map(|(_, place)| place)].into_iter().flatten().find(|(there, _)| *there == file).map(|(_, line)| line);
+            if let Some(code) = &mut doc.text.code {
+                code.stopped = stopped_line;
+            }
+            if let (true, Some(line)) = (new && go_to.is_some_and(|(there, _)| there == file), stopped_line) {
                 doc.text.move_caret(line, 0, false);
+                self.active = index;
             }
         }
     }
+
+    /// The documents open that are parts of a program, each with the number of its file: the one it was run from, and any
+    /// taken in with INCLUDE or INCDSP.
+    fn parts_of(&self, doc_id: u64, assembly: Option<&crate::asm::Assembly>) -> Vec<(usize, usize)> {
+        let files = assembly.map_or(&[][..], |assembly| &assembly.files);
+        let part = |doc: &Document| if doc.id == doc_id { Some(0) } else { files.iter().skip(1).position(|file| doc.path.as_deref().is_some_and(|path| crate::app::same_path(path, file))).map(|n| n + 1) };
+        self.docs.iter().enumerate().filter_map(|(index, doc)| Some((index, part(doc)?))).collect()
+    }
+
+    /// For a picture: the source in front run in the built-in Amiga for up to a number of frames, with a breakpoint.
+    pub(in crate::app) fn amiga_debug_screenshot_step(&mut self, value: &str) {
+        let (line, frames) = value.split_once(',').unwrap_or((value, "600"));
+        crate::highlight::load_now();
+        self.doc().update_syntax();
+        self.assembly_tick();
+        if let Some(code) = &mut self.doc().text.code {
+            code.breakpoints.insert(line.parse::<usize>().unwrap_or(1).saturating_sub(1));
+        }
+        self.leave_dsp_for_its_program();
+        self.doc().update_syntax();
+        self.assembly_tick();
+        self.amiga_screenshot_step("0");
+        let doc_id = self.docs[self.active].id;
+        let run = debugging_of(&mut self.running.sessions, doc_id).and_then(|(_, debug)| debug.remote.amiga.as_ref()?.assembly.clone());
+        let marked: Vec<(usize, crate::text_buffer::CodeMarks)> = self.parts_of(doc_id, run.as_deref()).iter().filter_map(|(index, file)| Some((*file, self.docs[*index].text.code.as_deref()?.clone()))).collect();
+        if let Some((_, debug)) = debugging_of(&mut self.running.sessions, doc_id)
+            && let Some(shown) = &debug.remote.amiga
+        {
+            let marks = own_marks(&marked, run.as_deref(), shown);
+            debug.remote.ask(Ask::Amiga(AmigaAsk::Marks(Box::new(marks))));
+        }
+        self.run_amiga_frames_for_screenshot(frames.parse().unwrap_or(600));
+    }
+
+    /// The document whose program is being debugged in the built-in Amiga, if the one in front is a part of it.
+    pub(in crate::app) fn debugged_with(&self, front: usize) -> Option<u64> {
+        let own = self.docs.get(front).map(|doc| doc.id)?;
+        if self.running.sessions.iter().any(|session| matches!(&session.kind, SessionKind::Amiga { doc_id, .. } if *doc_id == own)) {
+            return Some(own);
+        }
+        self.running.sessions.iter().find_map(|session| {
+            let SessionKind::Amiga { machine, doc_id, .. } = &session.kind else { return None };
+            let assembly = machine.debug.as_ref()?.remote.amiga.as_ref()?.assembly.as_deref()?;
+            self.parts_of(*doc_id, Some(assembly)).iter().any(|(index, _)| *index == front).then_some(*doc_id)
+        })
+    }
+
+    /// The program in front, or that the file in front is a part of, if the built-in Amiga's debugger has it stopped.
+    fn amiga_stopped(&mut self) -> Option<&mut Box<Debugging>> {
+        let doc_id = self.debugged_with(self.active).or_else(|| self.docs.get(self.active).map(|doc| doc.id))?;
+        let (_, debug) = debugging_of(&mut self.running.sessions, doc_id)?;
+        (debug.remote.stopped.is_some() && debug.remote.amiga.as_ref().is_some_and(|shown| shown.live.is_some())).then_some(debug)
+    }
+
+    pub(in crate::app) fn amiga_debug_stopped(&mut self) -> bool {
+        self.amiga_stopped().is_some()
+    }
+
+    /// The debugger's keys, for a program in the built-in Amiga.
+    pub(in crate::app) fn amiga_debug_key(&mut self, what: &str) {
+        let Some(debug) = self.amiga_stopped() else { return };
+        let dsp = debug.remote.stopped.as_ref().and_then(|stop| stop.amiga.as_ref()?.dsp.as_ref()).is_some_and(|dsp| dsp.stopped);
+        debug.remote.ask(match what {
+            "continue" => Ask::CarryOn,
+            "stepIn" | "next" if dsp => Ask::Amiga(AmigaAsk::StepDsp),
+            "stepIn" => Ask::Step,
+            "next" => Ask::StepOver,
+            _ => return,
+        });
+    }
+}
+
+/// The debugger of a program run from a document, in an emulator or the built-in Amiga, with where it's running.
+pub(in crate::app) fn debugging_of(sessions: &mut [Session], doc_id: u64) -> Option<(String, &mut Box<Debugging>)> {
+    sessions.iter_mut().find_map(|session| match &mut session.kind {
+        SessionKind::App { debug: Some(debug), .. } if debug.doc_id == doc_id => Some((session.target.clone(), debug)),
+        SessionKind::Amiga { machine, doc_id: its, .. } if *its == doc_id => machine.debug.as_mut().map(|debug| (session.target.clone(), debug)),
+        _ => None,
+    })
+}
+
+/// What the built-in Amiga is to stop for: the marks of each file of the program, and the panel's own.
+fn own_marks(parts: &[(usize, crate::text_buffer::CodeMarks)], assembly: Option<&crate::asm::Assembly>, shown: &crate::amiga_debug::Shown) -> crate::amiga_own_debug::Marks {
+    let mut marks = crate::amiga_own_debug::Marks { places: shown.places.clone(), crashes: !shown.no_crashes, ..Default::default() };
+    let Some(assembly) = assembly else { return marks };
+    marks.symbols = assembly.symbols.clone();
+    for (file, code) in parts {
+        let point = |line: &usize| {
+            let condition = code.conditions.get(line).filter(|text| !text.trim().is_empty()).cloned();
+            Some(crate::amiga_own_debug::Point { at: assembly.address_of(*file, *line)?, condition, rule: code.hit_rules.get(line).copied().unwrap_or_default() })
+        };
+        marks.points.extend(code.breakpoints.iter().filter_map(point));
+        marks.watches.extend(code.watchpoints.iter().cloned());
+        marks.dsp.extend(code.breakpoints.iter().filter_map(|line| assembly.dsp.iter().find(|p| (p.file, p.line) == (*file, *line)).map(|p| p.address as u32)));
+    }
+    marks
+}
+
+/// What only the built-in Amiga's debugger has: places to stop at that aren't lines, and whether it stops at a crash.
+fn own_part(ui: &mut Ui, shown: &mut crate::amiga_debug::Shown) {
+    let mut crashes = !shown.no_crashes;
+    ui.checkbox(&mut crashes, crate::i18n::tr("Stop when the program crashes")).on_hover_text(crate::i18n::tr("On the instruction that did it, before the system's Guru or Software Failure"));
+    shown.no_crashes = !crashes;
+    ui.horizontal_wrapped(|ui| {
+        let label = ui.label(RichText::new(crate::i18n::tr("Stop at an address: $")).color(theme::text_dim()).size(12.0));
+        let field = ui.add(egui::TextEdit::singleline(&mut shown.place).desired_width(76.0)).labelled_by(label.id);
+        let entered = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        let address = u32::from_str_radix(shown.place.trim().trim_start_matches('$'), 16).ok();
+        if (ui.add_enabled(address.is_some(), egui::Button::new(crate::i18n::tr("Add")).small()).clicked() || entered)
+            && let Some(address) = address.map(|address| address & !1)
+        {
+            if !shown.places.contains(&address) {
+                shown.places.push(address);
+            }
+            shown.place.clear();
+        }
+        shown.places.retain(|address| !ui.small_button(format!("${address:X} \u{D7}")).on_hover_text(crate::i18n::tr("Takes this breakpoint away")).clicked());
+    });
 }
 
 /// The memory whose writing stops it, from what's written in the list: an address or label, or a range as

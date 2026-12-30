@@ -175,7 +175,7 @@ fn cpu_of(doc: &DocView<'_>) -> Option<Cpu> {
 impl InstructionPanel {
     pub fn draw(&mut self, ui: &mut Ui, doc: &DocView<'_>) {
         let Some(cpu) = (!doc.no_file && !doc.hex_mode).then(|| cpu_of(doc)).flatten() else {
-            say(ui, crate::i18n::tr("The instruction reference is for assembler source: Z80, 6502, 6809, 68000, x86 or ARM. It follows the instruction the cursor is on."));
+            say(ui, crate::i18n::tr("The instruction reference is for assembler source: Z80, 6502, 6809, 68000, x86, ARM or DSP3210. It follows the instruction the cursor is on."));
             return;
         };
         ui.horizontal(|ui| {
@@ -183,6 +183,8 @@ impl InstructionPanel {
             ui.add(egui::TextEdit::singleline(&mut self.look_up).desired_width(ui.available_width() - 6.0).hint_text(crate::i18n::tr("the cursor's instruction")));
         });
         let typed = self.look_up.trim().to_ascii_lowercase();
+        // Its words are as they are, in small letters.
+        let shown = |name: &str| if cpu == Cpu::Dsp3210 { name.to_string() } else { name.to_uppercase() };
         let mnemonic = if typed.is_empty() { crate::instruction_ref::instruction_at(cpu, &doc.text.line(doc.text.caret_line)) } else { Some(typed.clone()) };
         egui::ScrollArea::vertical().id_salt("instruction-scroll").auto_shrink([false, false]).show(ui, |ui| {
             let found = mnemonic.as_deref().and_then(|m| crate::instruction_ref::reference(cpu, m));
@@ -191,11 +193,11 @@ impl InstructionPanel {
                     // What's been typed so far, as a list of the instructions it could be.
                     let matches: Vec<String> = crate::instruction_ref::mnemonics(cpu).into_iter().filter(|m| m.starts_with(&typed)).collect();
                     if matches.is_empty() {
-                        say(ui, &crate::i18n::tf!("The {} has no instruction {}.", cpu.name(), typed.to_uppercase()));
+                        say(ui, &crate::i18n::tf!("The {} has no instruction {}.", cpu.name(), shown(&typed)));
                     }
                     ui.horizontal_wrapped(|ui| {
                         for m in matches {
-                            if ui.selectable_label(false, m.to_uppercase()).clicked() {
+                            if ui.selectable_label(false, shown(&m)).clicked() {
                                 self.look_up = m;
                             }
                         }
@@ -213,7 +215,7 @@ impl InstructionPanel {
 fn show_reference(ui: &mut Ui, reference: &crate::instruction_ref::Reference) {
     let cpu = reference.cpu;
     ui.horizontal(|ui| {
-        ui.label(RichText::new(reference.mnemonic.to_uppercase()).size(18.0).strong().color(theme::strong_text()));
+        ui.label(RichText::new(if cpu == Cpu::Dsp3210 { reference.mnemonic.clone() } else { reference.mnemonic.to_uppercase() }).size(18.0).strong().color(theme::strong_text()));
         ui.label(RichText::new(cpu.name()).color(theme::text_dim()).size(12.5));
     });
     match &reference.about {

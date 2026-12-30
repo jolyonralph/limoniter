@@ -196,7 +196,7 @@ impl Limoniter {
             }
             Act::MakeModule => self.make_module(index),
             Act::OpenSamples => {
-                let picked = crate::sys_dialogs::file_dialog().set_title(tr("Choose a module or a sound")).add_filter(tr("Modules and sounds"), &["mod", "xm", "s3m", "it", "wav", "aiff", "aif", "flac", "ogg", "mp3", "iff", "8svx"]).pick_file();
+                let picked = crate::sys_dialogs::file_dialog().set_title(tr("Choose a module or a sound")).add_filter(tr("Modules and sounds"), &["mod", "xm", "a8m", "s3m", "it", "med", "mmd0", "mmd1", "mmd2", "mmd3", "wav", "aiff", "aif", "flac", "ogg", "mp3", "iff", "8svx"]).pick_file();
                 if let (Some(path), Some(tab)) = (picked, self.docs[index].roll.as_deref_mut()) {
                     tab.open_samples(&path);
                 }

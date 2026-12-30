@@ -601,6 +601,10 @@ fn run_real_software() {
     }
     let r = pc.cpu.registers();
     println!("at {:04X}:{:04X} after {:.1}s\n{}", r.cs, r.ip, clock(&pc), pc.screen_text());
+    // _HD_AFTER is where the hard disk is kept as it then was.
+    if let (Some(to), Some(disk)) = (var("HD_AFTER"), pc.hard_disk(0)) {
+        std::fs::write(to, &disk.data).unwrap();
+    }
 }
 
 /// Eight sectors read from the hard disk in one go, by a program whose code is far from anything else: the adapter gives

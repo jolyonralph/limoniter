@@ -50,7 +50,7 @@
     <section class="hero">
       <div class="wrap hero-inner">
         <div class="hero-text">
-          <p class="eyebrow"><a href="#new" class="new-badge">New in 0.26: AI completion, Tree-sitter, the IBM PC built in and an analogue synthesizer</a> · Free and open source · Windows, macOS and Linux</p>
+          <p class="eyebrow"><a href="#new" class="new-badge">New in 0.27: the Amiga built in, and the AAA Amiga that never was</a> · Free and open source · Windows, macOS and Linux</p>
           <h1>A full IDE for today's code, and one that speaks <span class="speaks-line"><span class="speaks">PETSCII</span><span class="cursor" aria-hidden="true"></span></span></h1>
           <p class="lead">Limoniter is a full-strength text and hex editor, and now <a href="#ide">a full IDE</a>. Open a folder and you get an Explorer with Git's status, Go to file and symbol, a Search panel that shows every replacement before it's made, language servers it installs for you, and debugging for Python, C, C++ and Rust. It has column editing, an undo tree, Find in Files, <a href="#compare">folder and file compare with three-way merge</a>, code layout, macros, scripts and add-ons, and files of 10 GB open in milliseconds.</p>
           <p class="lead">It's also the only editor that knows the files of older computers, and a workshop for making new software for them. It edits their text byte for byte in the machine's own character set, opens their disks and tapes, lists their BASIC, and reads the type-in listings of old magazines from their scans. It <a href="#develop">assembles and disassembles</a> Z80, 6502, the Game Boy's SM83, 6809, 6309, 68000, x86 and ARM code, compiles BASIC and C for them, runs it on a built-in machine or in an emulator with <kbd>F9</kbd>, debugs it there at your source line, and sends your work back to the machine. <a href="#paint">Limonite Paint</a> draws their pictures within each machine's own limits, <a href="#new">a tracker</a> writes music for their sound chips, and a game kit makes platform games for the ZX Spectrum and the Spectrum Next.</p>
@@ -125,7 +125,41 @@
 
     <section id="new" class="section">
       <div class="wrap">
-        <p class="eyebrow">New in 0.26</p>
+        <p class="eyebrow">New in 0.27</p>
+        <h2>The Amiga, built in, and the one that never was</h2>
+        <p class="section-lead">Our own Amigas, worked out a clock at a time, from the A500 to the A4000. An Amiga with the AAA chips Commodore designed and never sold, with a Kickstart, demos and a manual to program it by. And colour Macintoshes on our own 68020 and 68030. <a href="whats-new.html">Everything new in 0.27</a></p>
+        <div class="cards">
+          <article class="card">
+            <h3>From the A500 to the A4000</h3>
+            <p>The <strong>A500, A500 Plus, A600, A1200, A3000, A4000/030 and A4000/040</strong>, and Commodore's unsold <strong>A3000+</strong>, with your own Kickstart. Choose their chip, slow and fast RAM, or an <strong>accelerator</strong> up to a 68060. <kbd>F9</kbd> on a floppy or a hard disk starts one beside the file, and <strong>saved states</strong> go back to the middle of a game.</p>
+          </article>
+          <article class="card">
+            <h3>The AAA Amiga</h3>
+            <p>The chipset meant to follow the Amiga's, from Commodore's own document of 1992: <strong>chunky and 24-bit screens</strong>, HAM10, a new copper and blitter and eight channels of 16-bit sound. The <strong>Amiga 5000</strong> adds a 68040 and AT&amp;T's <strong>DSP3210</strong>. Both have a CD-ROM drive, and a genlock for your own video.</p>
+          </article>
+          <article class="card">
+            <h3>Kickstart 3.3, and a demo disk</h3>
+            <p>An extension beside your own Kickstart 3.1 gives <strong>Workbench and its programs</strong> screens of up to 1024×768 on AAA. The <a href="https://github.com/jolyonralph/limoniter/releases/latest">AAA demo disk</a> shows what the chips do, and <a href="https://github.com/jolyonralph/aaadoom">AAADoom</a> is DOOM for them, a project of its own.</p>
+          </article>
+          <article class="card">
+            <h3>Write for them</h3>
+            <p><a href="aaa-manual/index.html">The AAA Programming Manual</a> has nineteen chapters and seventeen programs. A <strong>debugger</strong> stops the built-in Amigas at your source lines, from the 68000 to the 68060, and there's an <strong>assembler for the DSP3210</strong>. Limonite Paint draws in AAA's modes and exports them as its chips read them.</p>
+          </article>
+          <article class="card">
+            <h3>Amiga music</h3>
+            <p><strong>OctaMED</strong> and <strong>TFMX</strong> songs play, Turrican's among them. LimTracker writes <strong>eight-track songs for AAA</strong>, whose instruments can be small programs, and exports them with a 68030 replayer for your own demos. TFMX songs open in it to be changed.</p>
+          </article>
+          <article class="card">
+            <h3>Colour Macintoshes</h3>
+            <p>The <strong>LC, LC II, LC III, Color Classic, Classic II, SE/30 and IIci</strong> are built in, on your own ROMs, with 1.4 MB floppies and hard disks. A new hard disk comes formatted, on the desktop as soon as you start from your own System disk.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="since-026" class="section alt">
+      <div class="wrap">
+        <p class="eyebrow">Since 0.26</p>
         <h2>Code with suggestions, and a PC inside</h2>
         <p class="section-lead">Grey text that finishes your line, from a model of your choosing. Tree-sitter, inlay hints and semantic colours in the text. The IBM PC and its relatives built in, needing no ROMs, and saved machines with hard disks of their own. <a href="whats-new.html">Everything new in 0.26</a></p>
         <div class="cards">
@@ -153,54 +187,6 @@
             <h3>An analogue synthesizer, and DJ routing</h3>
             <p>The Synthesizer gains <strong>three oscillators, a ladder filter, a phaser and hard sync</strong> beside its FM side, one click apart. LimAmp sends the <strong>audience and your headphones</strong> different sound, on one interface or two, with a cue button on each deck.</p>
           </article>
-        </div>
-      </div>
-    </section>
-
-    <section id="since-025" class="section alt">
-      <div class="wrap">
-        <p class="eyebrow">Since 0.25</p>
-        <h2>Make music, and run more machines</h2>
-        <p class="section-lead">A synthesizer, and a piano roll that edits and records MIDI songs. The compact Macintosh and the Acorn Archimedes built in, with the VZ200, VZ300 and Mattel Aquarius. GIFs and videos that play and can be cropped, trimmed and converted. And a Greaseweazle window that tells what an old floppy is and names it for you. <a href="whats-new.html">Everything new in 0.25</a></p>
-        <div class="cards">
-          <article class="card">
-            <h3>A synthesizer</h3>
-            <p>Make and play sounds with a <strong>six-operator FM synthesizer</strong>, from a MIDI keyboard, the computer's letters or the piano on the screen. <strong>Simple</strong> has six large knobs that work on any of its 14 sounds, and <strong>Surprise me</strong>; <strong>Full</strong> has the six operators as blocks to join by dragging. It reads DX7 sounds from <code>.syx</code> files, and <strong>Make samples</strong> turns any sound into a tracker instrument.</p>
-          </article>
-          <article class="card">
-            <h3>A piano roll that records</h3>
-            <p>Every note of a MIDI song drawn, and heard at once as you change it, each track with its own instrument, level and pan. Press the red button or <kbd>Shift</kbd>+<kbd>Space</kbd> to <strong>record what you play</strong> with a count-in, a metronome and passes round a loop kept as takes. <strong>MIDI keyboards</strong> are found as they're plugged in, with knobs assigned by turning them and pads that play drums, and they play the trackers too.</p>
-          </article>
-          <article class="card">
-            <h3>The compact Mac and the Archimedes</h3>
-            <p>The <strong>Macintosh 128K, 512K, Plus, SE and Classic</strong> and the <strong>Acorn Archimedes A310</strong> are built in, with your own ROMs. <kbd>F9</kbd> on a Mac disk image, a RISC OS floppy, ARM source or BBC BASIC V runs it in a panel beside the file. Add the <strong>VZ200, VZ300 and Mattel Aquarius</strong>, with their BASICs listed and their tapes, and the Enterprise 64 and 128 in Limoniter's window.</p>
-          </article>
-          <article class="card">
-            <h3>GIFs and videos</h3>
-            <p><strong>GIFs</strong> play, with pause and a step each way, and can be <strong>cropped, resized and trimmed</strong> with every frame, time and loop kept and the size in bytes shown before you save. <strong>MP4, WebM, QuickTime and Matroska videos</strong> play beside their bytes, convert between MP4 and WebM, and make a GIF from a clip you choose.</p>
-          </article>
-          <article class="card">
-            <h3>Old floppies, identified</h3>
-            <p><strong>Identify this disk</strong> reads a few tracks and says what it is, from PC, Amiga and Atari ST to Macintosh, BBC Micro and HP 150. <strong>Name this disk</strong> offers its label for the file. When sectors can't be read, the summary says <strong>which files are damaged</strong>, and the disk browser marks them. Copy protected Amiga games are kept from flux as extended ADFs, and the 3-inch disks of the +3, PCW and CPC are read.</p>
-          </article>
-          <article class="card">
-            <h3>Two more guides to code by</h3>
-            <p><strong>How To Code: the Atari 2600</strong> (17 chapters, 19 programs) and <strong>How To Code: the BBC Micro and the Electron</strong> (21 chapters, 21 programs) are in Help and on the website, free to use. Acorn's 8-bit side also gains <strong>BeebAsm source</strong>, a Mode 7 teletext editor and a 6502 second processor. And since 0.25.1: repairing a copy of a damaged Amiga disk, boot-block viruses named, the mouse calibrated for F9's machines, and Word for Windows 1 and 2 documents read.</p>
-          </article>
-        </div>
-        <div class="gallery">
-          <figure>
-            <button class="shot" data-full="images/tracker.webp" aria-label="Enlarge: a tracker"><img src="images/tracker-close.webp" alt="A ProTracker module open in the tracker, with its four channels, sample waveforms and the pattern's notes" loading="lazy" width="1280" height="720"></button>
-            <figcaption>The tracker, which now plays and writes from a MIDI keyboard.</figcaption>
-          </figure>
-          <figure>
-            <button class="shot" data-full="images/machine.webp" aria-label="Enlarge: a built-in machine"><img src="images/machine-close.webp" alt="A built-in machine's panel with its Machine list, running a BASIC program that draws a sine wave" loading="lazy" width="1280" height="720"></button>
-            <figcaption>A built-in machine in a panel beside its file, as the Mac and Archimedes now run.</figcaption>
-          </figure>
-          <figure>
-            <button class="shot" data-full="images/amiga-disk.webp" aria-label="Enlarge: an Amiga floppy"><img src="images/amiga-disk-close.webp" alt="Fred Fish disk 801 open in the disk browser" loading="lazy" width="1280" height="720"></button>
-            <figcaption>A floppy's files in the disk browser, where damaged ones are now marked.</figcaption>
-          </figure>
         </div>
       </div>
     </section>

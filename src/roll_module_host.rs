@@ -20,7 +20,7 @@ const ROWS: [u8; 9] = [0, 2, 3, 4, 6, 8, 12, 16, 24];
 
 enum Answer {
     Look(Box<Look>),
-    Made(Result<Option<Module>, String>),
+    Made(Box<Result<Option<Module>, String>>),
 }
 
 /// Work in a thread of its own, which is told to stop when this is let go of.
@@ -95,8 +95,10 @@ impl ModuleMaker {
         (self.job, self.making) = (None, false);
         match answer {
             Answer::Look(look) => self.look = Some(Arc::from(look)),
-            Answer::Made(Ok(made)) => return made,
-            Answer::Made(Err(why)) => self.said = why,
+            Answer::Made(made) => match *made {
+                Ok(made) => return made,
+                Err(why) => self.said = why,
+            },
         }
         None
     }
@@ -109,7 +111,7 @@ impl ModuleMaker {
         let Some(look) = self.look.clone() else { return };
         let name = self.name.clone();
         self.making = true;
-        self.work(move |stop| Answer::Made(look.make(&name, stop)));
+        self.work(move |stop| Answer::Made(Box::new(look.make(&name, stop))));
     }
 
     fn choices(&mut self, ui: &mut Ui) {

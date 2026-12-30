@@ -640,6 +640,10 @@ impl CBrush {
             }
         }
         layer.mask = mask;
+        // A HAM picture is its values, which these colours have to be made into.
+        if page.ham_bits().is_some() && !page.ham_values_mode() {
+            page.ham_encode_fresh(&super::ham_encode::Options::best());
+        }
         page
     }
 

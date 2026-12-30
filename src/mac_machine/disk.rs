@@ -5,6 +5,7 @@
 //! The drives are Sony's, as Apple's drawings of their connectors and the Guide to the Macintosh Family Hardware have
 //! them: four lines choose one of the drive's sixteen signals, or one of the things it can be told.
 
+use super::mfm::{K720, K1440, MfmTrack};
 use super::gcr::{CYLINDERS, RPM, TAG, Track, first_sector, sectors_on};
 
 pub const K400: usize = 409_600;
@@ -20,6 +21,8 @@ pub struct Floppy {
     /// DiskCopy's header, if the image came with one.
     header: Option<Vec<u8>>,
     tracks: Vec<Option<Track>>,
+    /// The tracks of one that's a PC's kind.
+    mfm_tracks: Vec<Option<MfmTrack>>,
     /// The little tab in its corner is open: it can't be written to.
     pub locked: bool,
     /// Written to since it was last saved.
@@ -49,7 +52,7 @@ pub fn bare(bytes: &[u8]) -> &[u8] {
 }
 
 impl Floppy {
-    /// From an image's bytes; None if it isn't a 400K or 800K floppy's.
+    /// From an image's bytes; None if it isn't a 400K, 800K, 720K or 1.4 MB floppy's.
     pub fn new(bytes: &[u8]) -> Option<Floppy> {
         let (data, tags, header) = match disk_copy(bytes) {
             Some((data, tags)) => (&bytes[HEADER..HEADER + data], &bytes[HEADER + data..HEADER + data + tags], Some(bytes[..HEADER].to_vec())),
@@ -57,18 +60,47 @@ impl Floppy {
         };
         let sides = match data.len() {
             K400 => 1,
-            K800 => 2,
+            K800 | K720 | K1440 => 2,
             _ => return None,
         };
         let mut tags = tags.to_vec();
         tags.resize(data.len() / 512 * TAG, 0);
-        Some(Floppy { sides, data: data.to_vec(), tags, header, tracks: vec![None; CYLINDERS * 2], locked: false, changed: false, writes: 0 })
+        Some(Floppy { sides, data: data.to_vec(), tags, header, tracks: vec![None; CYLINDERS * 2], mfm_tracks: vec![None; CYLINDERS * 2], locked: false, changed: false, writes: 0 })
     }
 
     /// A formatted floppy with nothing on it, not even a volume: the Mac offers to make it one.
     pub fn blank(sides: usize) -> Floppy {
         let data = vec![0; if sides == 1 { K400 } else { K800 }];
-        Floppy { sides, tags: vec![0; data.len() / 512 * TAG], data, header: None, tracks: vec![None; CYLINDERS * 2], locked: false, changed: false, writes: 0 }
+        Floppy { sides, tags: vec![0; data.len() / 512 * TAG], data, header: None, tracks: vec![None; CYLINDERS * 2], mfm_tracks: vec![None; CYLINDERS * 2], locked: false, changed: false, writes: 0 }
+    }
+
+    /// The same for a high density disk, of 1.4 MB.
+    pub fn blank_high() -> Floppy {
+        let mut blank = Floppy::blank(2);
+        blank.data = vec![0; K1440];
+        blank.tags = vec![0; K1440 / 512 * TAG];
+        blank
+    }
+
+    /// Whether it's a PC's kind of floppy, and if it is, whether it's a high density one.
+    pub fn mfm(&self) -> Option<bool> {
+        match self.data.len() {
+            K1440 => Some(true),
+            K720 => Some(false),
+            _ => None,
+        }
+    }
+
+    /// A high density disk, which has a hole in its corner to say so.
+    pub fn high(&self) -> bool {
+        self.mfm() == Some(true)
+    }
+
+    fn mfm_track(&mut self, cylinder: usize, side: usize) -> &mut MfmTrack {
+        let high = self.high();
+        let bytes = if high { 18 } else { 9 } * 512;
+        let data = &self.data[(cylinder * 2 + side) * bytes..][..bytes];
+        self.mfm_tracks[cylinder * 2 + side].get_or_insert_with(|| MfmTrack::format(cylinder, side, data, high))
     }
 
     /// The track under a head, made from its sectors the first time. A single-sided disk has nothing on its other side.
@@ -92,6 +124,17 @@ impl Floppy {
     /// Takes what's been written to the tracks back into the sectors. A disk the Mac has formatted with two sides where it had
     /// one becomes an 800K one, and the other way round.
     fn gather(&mut self) {
+        if self.mfm().is_some() {
+            let count = if self.high() { 18 } else { 9 };
+            for (n, track) in self.mfm_tracks.iter_mut().enumerate() {
+                let Some(track) = track.as_mut().filter(|t| t.written) else { continue };
+                track.written = false;
+                for (sector, bytes) in track.sectors().into_iter().filter(|(sector, _)| *sector < count) {
+                    self.data[(n * count + sector) * 512..][..512].copy_from_slice(&bytes);
+                }
+            }
+            return;
+        }
         if !self.tracks.iter().flatten().any(|t| t.written) {
             return;
         }
@@ -150,11 +193,14 @@ pub enum Kind {
     Single,
     /// 800K: two heads, and the drive sets its own.
     Double,
+    /// The SuperDrive, which has 1.4 MB disks and a PC's 720K ones too.
+    Super,
 }
 
 /// A clock's worth of the fixed point the disk's turning is kept in.
 pub const ONE: u64 = 1 << 16;
-/// How long the drive takes to be up to speed, to step a track, and to be steady after one.
+/// How long the drive takes to be up to speed, to step a track (a SuperDrive has a sixth of that, the Mac looking after 1 ms), and
+/// to be steady after one.
 const SPIN_UP: u64 = super::CLOCK * 2 / 5;
 const STEP: u64 = super::CLOCK * 3 / 1000;
 const SETTLE: u64 = super::CLOCK * 15 / 1000;
@@ -170,6 +216,8 @@ pub struct Drive {
     ready_at: u64,
     stepped_at: u64,
     changed: bool,
+    /// A SuperDrive that's been told to turn at a PC disk's one speed.
+    mfm: bool,
     /// The disk the Mac has put out, for the window to take.
     pub out: Option<Floppy>,
     /// The cell under the head, and when it came there, in `ONE`ths of a clock.
@@ -196,6 +244,7 @@ impl Drive {
             ready_at: 0,
             stepped_at: 0,
             changed: false,
+            mfm: false,
             out: None,
             cell: 0,
             cell_at: 0,
@@ -214,14 +263,15 @@ impl Drive {
     fn rpm(&self) -> f64 {
         match self.kind {
             Kind::Single => self.told_rpm,
-            Kind::Double => RPM[(self.cylinder / 16).min(4)],
+            Kind::Super if self.mfm => 300.0,
+            Kind::Double | Kind::Super => RPM[(self.cylinder / 16).min(4)],
         }
     }
 
     /// How long a cell of the track takes to go by.
     pub fn cell_time(&self) -> u64 {
         match self.kind {
-            Kind::Double => 16 * ONE,
+            Kind::Double | Kind::Super => 16 * ONE,
             Kind::Single => (16.0 * ONE as f64 * RPM[(self.cylinder / 16).min(4)] / self.told_rpm) as u64,
         }
     }
@@ -242,30 +292,39 @@ impl Drive {
         }
     }
 
+    /// High, but for a short while as each turn of a PC's kind of disk begins, five times a second.
+    fn index(&self, now: u64) -> bool {
+        !(self.disk.is_some() && self.motor && now % (super::CLOCK / 5) >= super::CLOCK / 5 - super::CLOCK / 500)
+    }
+
     /// One of the drive's signals, as its one line back has it: CA2, CA1, CA0 and SEL choose it.
     pub fn sense(&mut self, which: u8, now: u64) -> bool {
         self.turn(now);
         match which {
             // Which way it steps, whether it's stepping (low while it is), and its motor (low when it's on).
             0x0 => self.outwards,
-            0x2 => now >= self.stepped_at + STEP,
+            0x2 => now >= self.stepped_at + if self.kind == Kind::Super { STEP / 6 } else { STEP },
             0x4 => !self.motor,
             // The disk's been changed since the Mac last asked.
             0x6 => self.changed,
             // The heads' own signals, which come through the controller; here there's a pulse now and then.
+            // With a PC's kind of disk it's the start of each turn, which is what formatting one waits for.
+            0x8 | 0x9 if self.mfm => self.index(now),
             0x8 | 0x9 => self.disk.is_some() && self.motor,
-            // Not a SuperDrive.
-            0xA => false,
-            0xC => self.kind == Kind::Double,
+            0xA => self.kind == Kind::Super,
+            0xC => self.kind != Kind::Single,
             // Low when there's a drive.
             0xE => !self.there,
             // Low with a disk in, low when it's locked, low with the head at track 0.
             0x1 => self.disk.is_none(),
             0x3 => !self.disk.as_ref().is_some_and(|d| d.locked),
             0x5 => self.cylinder != 0,
-            // Sixty pulses a turn.
+            // One pulse a turn from a disk of a PC's kind, sixty from others.
+            0x7 if self.mfm => self.index(now),
             0x7 => (self.turns * 120.0) as u64 & 1 != 0,
-            0xB => true,
+            0xB => !self.mfm,
+            // Low with a high density disk in.
+            0xF => !(self.kind == Kind::Super && self.disk.as_ref().is_some_and(Floppy::high)),
             // Low when it's up to speed and the head is steady.
             0xD => !(self.motor && self.disk.is_some() && now >= self.ready_at),
             _ => true,
@@ -295,6 +354,10 @@ impl Drive {
                 }
             }
             1 if on => self.changed = false,
+            3 if self.kind == Kind::Super => {
+                self.turn(now);
+                self.mfm = !on;
+            }
             _ => {}
         }
     }
@@ -303,7 +366,13 @@ impl Drive {
     pub fn track(&mut self, side: usize) -> Option<&mut Track> {
         let side = if self.kind == Kind::Single { 0 } else { side };
         let cylinder = self.cylinder;
-        self.disk.as_mut().map(|d| d.track(cylinder, side))
+        self.disk.as_mut().filter(|d| d.mfm().is_none()).map(|d| d.track(cylinder, side))
+    }
+
+    /// The same of a PC's kind of disk.
+    pub fn mfm_track(&mut self, side: usize) -> Option<&mut MfmTrack> {
+        let cylinder = self.cylinder;
+        self.disk.as_mut().filter(|d| d.mfm().is_some()).map(|d| d.mfm_track(cylinder, side))
     }
 
     /// Notes that the track under the head has been written to.

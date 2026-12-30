@@ -232,7 +232,7 @@ pub const MIME: &[Mime] = &[
     m("audio/aiff", &["aif", "aiff"], "AIFF (also audio/x-aiff)"),
     m("audio/midi", &["mid", "midi"], "MIDI"),
     m("audio/webm", &["weba"], "WebM audio"),
-    m("audio/x-mod", &["mod", "xm", "s3m", "it"], "Tracker module (not registered)"),
+    m("audio/x-mod", &["mod", "xm", "s3m", "it", "med"], "Tracker module (not registered)"),
     m("video/mp4", &["mp4", "m4v"], "MPEG-4 video"),
     m("video/webm", &["webm"], "WebM video"),
     m("video/ogg", &["ogv"], "Ogg video"),

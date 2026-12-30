@@ -18,7 +18,7 @@ pub fn comment_marks(language: &str) -> Option<CommentMarks> {
     let line = |mark: &'static str| Some(CommentMarks { line: Some(mark), block: None });
     let c_style = Some(CommentMarks { line: Some("//"), block: C_BLOCK });
     match language {
-        "C" | "C++" | "C#" | "Java" | "JavaScript" | "JavaScript (Babel)" | "TypeScript" | "TypeScriptReact" | "Go" | "Rust" | "Swift" | "Kotlin" | "Scala" | "Dart" | "D" | "Objective-C" | "Objective-C++" | "ActionScript" | "Groovy" | "Zig" | "PHP" | "SCSS" | "Sass" | "LESS" | "Solidity" | "Verilog" => c_style,
+        "C" | "C++" | "C#" | "Java" | "JavaScript" | "JavaScript (Babel)" | "TypeScript" | "TypeScriptReact" | "Go" | "Rust" | "Swift" | "Kotlin" | "Scala" | "Dart" | "D" | "Objective-C" | "Objective-C++" | "ActionScript" | "Groovy" | "Zig" | "PHP" | "SCSS" | "Sass" | "LESS" | "Solidity" | "Verilog" | crate::highlight::ASM_DSP3210 => c_style,
         "CSS" => Some(CommentMarks { line: None, block: C_BLOCK }),
         "HTML" | "XML" | "Markdown" | "MultiMarkdown" | "SVG" | "HTML (Rails)" => Some(CommentMarks { line: None, block: HTML }),
         "Python" | "Ruby" | "Perl" | "R" | "Bourne Again Shell (bash)" | "Shell-Unix-Generic" | "Fish" | "YAML" | "TOML" | "Makefile" | "Dockerfile" | "CMake" | "PowerShell" | "Nim" | "Elixir" | "Julia" | "Git Config" | "NGINX" | "Puppet" => line("#"),

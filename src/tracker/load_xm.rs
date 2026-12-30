@@ -181,5 +181,24 @@ pub fn load(bytes: &[u8]) -> Result<Song, String> {
         }
         song.instruments.push(instrument);
     }
+    if let Some(super::aaa::Saved { setup, rates, programs, .. }) = bytes.get(at..).and_then(super::aaa::Setup::read) {
+        for (instrument, program) in programs {
+            if let Some(instrument) = song.instruments.get_mut(instrument) {
+                instrument.program = program;
+            }
+        }
+        for (sample, rate) in song.samples.iter_mut().zip(rates) {
+            // Exactly, unless another tracker has tuned it since.
+            if rate > 0 && super::aaa::notes_of(rate) == (sample.relative, sample.finetune as i8) {
+                (sample.base_rate, sample.relative, sample.finetune) = (rate as f32, 0, 0);
+            }
+        }
+        for cell in song.patterns.iter_mut().flat_map(|pattern| &mut pattern.cells) {
+            if let [b'E', b'8', mark] = cell.shown {
+                cell.fx = super::Fx::Mark(char::from(mark).to_digit(16).unwrap_or(0) as u8);
+            }
+        }
+        song.aaa = Some(setup);
+    }
     Ok(song)
 }

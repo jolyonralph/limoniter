@@ -1,10 +1,11 @@
 //! Tracker music, read to be played: ProTracker modules from the Amiga, and the PC's Scream Tracker 3 (.s3m),
-//! FastTracker 2 (.xm) and Impulse Tracker (.it) modules. Each is read into one shape, a [`Song`] of patterns,
+//! FastTracker 2 (.xm) and Impulse Tracker (.it) modules, and MED's and OctaMED's songs. Each is read into one shape, a [`Song`] of patterns,
 //! samples and instruments, which [`play::Player`] plays with each tracker's own effects.
 //!
 //! What a ProTracker module says about itself is still shown by `protracker`; the PC formats' own details come
 //! from here.
 
+pub mod aaa;
 pub mod convert;
 pub mod doc;
 pub mod enhance;
@@ -16,9 +17,12 @@ pub mod import;
 pub mod ops;
 pub mod view;
 mod load_it;
+mod load_med;
 mod load_mod;
 mod load_s3m;
 mod load_xm;
+pub mod med_synth;
+pub mod program;
 pub mod play;
 pub mod sounder;
 
@@ -38,6 +42,8 @@ pub enum Format {
     S3m,
     Xm,
     It,
+    /// MED's and OctaMED's, MMD0 to MMD3.
+    Med,
 }
 
 impl Format {
@@ -47,6 +53,7 @@ impl Format {
             Format::S3m => "Scream Tracker 3 module",
             Format::Xm => "FastTracker 2 module",
             Format::It => "Impulse Tracker module",
+            Format::Med => "OctaMED song",
         }
     }
 }
@@ -136,6 +143,20 @@ pub enum Fx {
     ChannelVolSlide(u8),
     /// Impulse Tracker's S7x: what happens to notes left playing in the background.
     PastNotes(u8),
+    /// E8x in a song for the AAA Amiga: a mark for the program that plays it, which isn't heard.
+    Mark(u8),
+    /// OctaMED's vibrato, twice as deep as ProTracker's.
+    DeepVibrato(u8),
+    /// A tempo in sixteenths of a beat a minute, for OctaMED's, which fall between and go past 255.
+    Bpm(u16),
+    /// The note played again on each tick whose bit is set.
+    Again(u8),
+    /// The note's pitch without its sample starting again.
+    SetPitch,
+    /// OctaMED's synth sounds: their waveform's program sent to a place in it.
+    SynthJump(u8),
+    /// The sample from so many 256ths of the way through it.
+    OffsetPart(u8),
     /// Surround: one side played upside down, which sounds as if it's all round. Setting a panning ends it.
     Surround,
 }
@@ -273,6 +294,19 @@ pub struct Instrument {
     pub global_volume: u8,
     pub pan: Option<u8>,
     pub new_note: NewNote,
+    /// OctaMED's synth sounds: what changes its waveform, volume and pitch as a note plays.
+    pub synth: Option<med_synth::Synth>,
+    /// For the AAA Amiga: the steps it goes through as a note plays.
+    pub program: Vec<program::Do>,
+}
+
+/// The echo an OctaMED SoundStudio song has on everything: so many milliseconds later and at half, a quarter or less of
+/// the level each time, from side to side if it's `crossed`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Echo {
+    pub crossed: bool,
+    pub halvings: u8,
+    pub milliseconds: u16,
 }
 
 #[derive(Clone, Debug)]
@@ -290,6 +324,8 @@ pub struct Song {
     pub instruments: Vec<Instrument>,
     pub speed: u8,
     pub tempo: u8,
+    /// The tempo exactly, in sixteenths of a beat a minute, for a song whose own is finer or faster than `tempo` can say.
+    pub tempo_16ths: Option<u16>,
     /// 0 to 128.
     pub global_volume: u8,
     /// Each channel's panning (0 to 255), volume (0 to 64) and whether it's switched off.
@@ -305,8 +341,15 @@ pub struct Song {
     pub middle: u8,
     /// Scream Tracker 3.00's volume slides, which slide on the first tick as well.
     pub fast_slides: bool,
+    /// The shortest period a note can slide to, in quarters: the Amiga's own limit for the songs that had it.
+    pub least_period: f64,
+    /// How much louder than usual it's mixed, where the song says.
+    pub loudness: f32,
+    pub echo: Option<Echo>,
     /// Scream Tracker's effects share one memory.
     pub shared_memory: bool,
+    /// How its tracks are on an AAA Amiga's channels, for a song that's for one.
+    pub aaa: Option<aaa::Setup>,
     /// The song's message, as Impulse Tracker keeps one.
     pub message: String,
     /// Octaves the pattern view shows notes higher than they're numbered here: ProTracker's C-1 is the middle C-4.
@@ -328,6 +371,7 @@ impl Song {
             instruments: Vec::new(),
             speed: 6,
             tempo: 125,
+            tempo_16ths: None,
             global_volume: 128,
             pans: vec![128; channels],
             channel_volumes: vec![64; channels],
@@ -337,7 +381,11 @@ impl Song {
             amiga_limits: false,
             middle: 48,
             fast_slides: false,
+            least_period: 16.0,
+            loudness: 1.0,
+            echo: None,
             shared_memory: false,
+            aaa: None,
             message: String::new(),
             octave_shift: 0,
         }
@@ -509,6 +557,8 @@ pub fn pc_format(head: &[u8]) -> Option<Format> {
         Some(Format::It)
     } else if head.get(44..48) == Some(b"SCRM") {
         Some(Format::S3m)
+    } else if load_med::looks_like(head) {
+        Some(Format::Med)
     } else {
         None
     }
@@ -529,6 +579,7 @@ pub fn load(bytes: &[u8], name: &str) -> Result<Song, String> {
         Some(Format::Xm) => load_xm::load(bytes),
         Some(Format::It) => load_it::load(bytes),
         Some(Format::S3m) => load_s3m::load(bytes),
+        Some(Format::Med) => load_med::load(bytes),
         _ => load_mod::load(bytes, name),
     }
 }
@@ -671,10 +722,14 @@ fn widen16(bytes: &[u8], signed: bool) -> Vec<i16> {
 }
 
 #[cfg(test)]
+pub mod aaa_tests;
+#[cfg(test)]
 mod doc_tests;
 #[cfg(test)]
 mod edit_tests;
 #[cfg(test)]
 mod geo_tests;
+#[cfg(test)]
+mod med_tests;
 #[cfg(test)]
 mod tests;

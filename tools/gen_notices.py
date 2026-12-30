@@ -93,11 +93,18 @@ def main():
 
     with open(os.path.join(folder, 'data', 'vorbis-notice.txt'), encoding='utf-8') as file:
         vorbis = file.read().strip()
+    with open(os.path.join(folder, 'data', 'openmpt-license.txt'), encoding='utf-8') as file:
+        openmpt = file.read().strip()
     with open(os.path.join(folder, 'data', 'webp-notice.txt'), encoding='utf-8') as file:
         webp = file.read().strip()
 
     with open(os.path.join(folder, 'data', 'theme-pictures', 'CREDITS.txt'), encoding='utf-8') as file:
         pictures = file.read().strip()
+
+    # Motorola's own notice, as its package has it at the top of each file, between two lines of waves.
+    with open(os.path.join(folder, 'vendor', '060sp', 'isp.sa'), encoding='latin-1') as file:
+        motorola = '\n'.join(line.lstrip('#').strip() for line in file.read().split('#~~~')[1].splitlines()[1:]).strip()
+    assert 'copyright license' in motorola, motorola
 
     out = [
         'Limoniter is built with the work of many other people. Their licences follow.',
@@ -171,6 +178,23 @@ def main():
         RULE,
         '',
         webp,
+        '',
+        RULE,
+        'Part 3e: the M68060 Software Package',
+        RULE,
+        '',
+        'The ROM of the built-in Amigas\' 68060 accelerators has Motorola\'s package in it, unmodified, under this notice:',
+        '',
+        motorola,
+        '',
+        RULE,
+        'Part 3f: OctaMED songs',
+        RULE,
+        '',
+        'How OctaMED\'s later songs are laid out, and what their commands and tempos do, follows OpenMPT\'s reader',
+        '(https://github.com/OpenMPT/openmpt), under this licence:',
+        '',
+        openmpt,
         '',
         RULE,
         'Part 4: the grammars used for colouring code',

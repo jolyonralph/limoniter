@@ -579,6 +579,10 @@ impl PaintTab {
             };
             return crate::i18n::tf!("{w} \u{D7} {h}  \u{B7}  {name}, {note}  \u{B7}  zoom {zoom}\u{D7}  \u{B7}  layer: {layer}");
         }
+        if page.format.kind == crate::paint::format::Kind::TrueColour {
+            let bits = if page.format.depth == 5 { 16 } else { 24 };
+            return crate::i18n::tf!("{w} \u{D7} {h}  \u{B7}  {bits}-bit colour  \u{B7}  zoom {zoom}\u{D7}  \u{B7}  layer: {layer}");
+        }
         crate::i18n::tf!("{w} \u{D7} {h}  \u{B7}  {n} colours  \u{B7}  zoom {zoom}\u{D7}  \u{B7}  layer: {layer}")
     }
 

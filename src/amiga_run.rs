@@ -192,6 +192,11 @@ pub const ENCRYPTED_MARK: &[u8; 11] = b"AMIROMTYPE1";
 pub const SIZE_256: usize = 256 * 1024;
 pub const SIZE_512: usize = 512 * 1024;
 
+/// Whether it's one of Commodore's for the A4000, which have the same versions as the A1200's.
+pub fn is_for_a4000(rom: &[u8]) -> bool {
+    matches!(crc32(rom), 0xD6BA_E334 | 0x9E6A_C152)
+}
+
 fn crc32(bytes: &[u8]) -> u32 {
     let mut crc = 0xFFFF_FFFFu32;
     for byte in bytes {
@@ -436,7 +441,7 @@ pub fn zip_files_in(places: &[(PathBuf, usize)]) -> Vec<PathBuf> {
     files_where(places, &|path, length| length <= (32 << 20) && path.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")))
 }
 
-fn files_where(places: &[(PathBuf, usize)], wanted: &dyn Fn(&Path, u64) -> bool) -> Vec<PathBuf> {
+pub(crate) fn files_where(places: &[(PathBuf, usize)], wanted: &dyn Fn(&Path, u64) -> bool) -> Vec<PathBuf> {
     let mut files = Vec::new();
     for (folder, depth) in places {
         files_in(folder, *depth, wanted, &mut files);
@@ -505,6 +510,8 @@ pub fn prepare(emulator: &str, folder: &Path, run: &Runnable, settings: &Setting
         "winuae" => {
             let mut lines: Vec<String> = vec!["config_description=Made by Limoniter to run a program".into(), "use_gui=no".into()];
             lines.extend(model.winuae().iter().map(|s| s.to_string()));
+            // The clock with a battery that memory expansions brought, so that files are dated.
+            lines.push("rtc=MSM6242B".into());
             // Without a Kickstart, WinUAE's own AROS.
             lines.push(format!("kickstart_rom_file={}", kickstart.as_ref().map_or_else(|| ":AROS".to_string(), |k| k.display().to_string())));
             if let Some(drive) = &drive {
@@ -516,7 +523,7 @@ pub fn prepare(emulator: &str, folder: &Path, run: &Runnable, settings: &Setting
             (folder.join("amiga.uae"), lines.join("\r\n") + "\r\n")
         }
         _ => {
-            let mut lines = vec!["[fs-uae]".to_string(), format!("amiga_model = {}", model.short_name())];
+            let mut lines = vec!["[fs-uae]".to_string(), format!("amiga_model = {}", model.short_name()), "uae_rtc = MSM6242B".to_string()];
             // Without a Kickstart, FS-UAE looks in its own Kickstarts folder, and then uses its own AROS.
             if let Some(rom) = &kickstart {
                 lines.push(format!("kickstart_file = {}", rom.display()));

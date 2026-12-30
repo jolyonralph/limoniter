@@ -166,6 +166,8 @@ impl Limoniter {
             self.tracker_act(index, act);
         }
         self.convert_box(ui.ctx());
+        self.aaa_box(ui.ctx());
+        self.program_box(ui.ctx());
     }
 
     fn tracker_replay(&mut self, tab: &mut TrackerTab, id: u64, at: (usize, usize)) {
@@ -266,6 +268,16 @@ impl Limoniter {
         }
         m.tempo = 125;
         m.patterns[0].steps[0] = crate::tracker::doc::Step { note, sample: 1, ..Default::default() };
+        if let Some(program) = e.module.instruments.get(sample.wrapping_sub(1)).map(|i| &i.program).filter(|program| !program.is_empty()) {
+            // It may play the others' samples, goes by the song's ticks, and may have something for when the key's let go.
+            m.instruments.clone_from(&e.module.instruments);
+            m.tempo = e.module.tempo;
+            m.patterns[0].steps[0].sample = sample as u8;
+            if crate::tracker::program::hears_letting_go(program) {
+                let channels = m.channels();
+                m.patterns[0].steps[12 * channels].note = crate::tracker::doc::KEY_OFF;
+            }
+        }
         let channel = e.channel;
         match m.to_song() {
             Ok(song) => {
@@ -295,6 +307,8 @@ impl Limoniter {
                 self.tracker_save_as(index);
             }
             Act::Convert => self.open_convert_box(index),
+            Act::Aaa => self.open_aaa_box(index),
+            Act::Program => self.open_program_box(index),
             Act::PianoRoll => self.pending_command = Some(super::Command::EditInRoll),
             Act::LoadSample => self.tracker_load_sample(index),
             Act::FromSynth => self.sample_from_synth(index),
@@ -374,7 +388,7 @@ impl Limoniter {
         let Some(tab) = self.docs[index].tracker.as_ref() else { return false };
         let ext = tab.editor.caps().extension;
         let stem = std::path::Path::new(&self.docs[index].name()).file_stem().map_or_else(|| "song".to_string(), |s| s.to_string_lossy().into_owned());
-        let label = if ext == "mod" { tr("ProTracker module") } else { tr("FastTracker 2 module") };
+        let label = if ext == "mod" { tr("ProTracker module") } else if ext == "a8m" { tr("AAA Amiga song") } else { tr("FastTracker 2 module") };
         let Some(path) = crate::sys_dialogs::file_dialog().set_title(tr("Save song")).set_file_name(format!("{stem}.{ext}")).add_filter(label, &[ext]).save_file() else { return false };
         let path = if path.extension().is_none() { path.with_extension(ext) } else { path };
         self.tracker_write(index, &path)

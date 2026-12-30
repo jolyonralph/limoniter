@@ -41,8 +41,8 @@ fn palette(bits: u32) -> Vec<Rgb> {
         .collect()
 }
 
-fn encode(rgb: &[Rgb], w: usize, pal: &[Rgb], bits: u32, o: &Options) -> Vec<u8> {
-    let mut values = vec![0u8; rgb.len()];
+fn encode(rgb: &[Rgb], w: usize, pal: &[Rgb], bits: u32, o: &Options) -> Vec<u16> {
+    let mut values = vec![0u16; rgb.len()];
     encode_rows(rgb, w, pal, bits, &mut values, 0..rgb.len() / w, &|_| 0, o);
     values
 }
@@ -51,14 +51,14 @@ fn encode(rgb: &[Rgb], w: usize, pal: &[Rgb], bits: u32, o: &Options) -> Vec<u8>
 fn decode_agrees_with_the_ilbm_decoder() {
     for bits in [4u32, 6] {
         let pal = palette(bits);
-        let all: Vec<u8> = (0..1u32 << (bits + 2)).map(|v| v as u8).collect();
+        let all: Vec<u16> = (0..1u32 << (bits + 2)).map(|v| v as u16).collect();
         // Every value, after a few different held colours.
-        for lead in [0u8, 5, (1 << bits) | 9, (2 << bits) | 3, (3 << bits) | 7, 1 << bits | 1] {
+        for lead in [0u16, 5, (1 << bits) | 9, (2 << bits) | 3, (3 << bits) | 7, 1 << bits | 1] {
             let mut values = vec![lead];
             values.extend(&all);
             let w = values.len();
             let mut expect = Vec::new();
-            ilbm::shade(&values, &pal, Mode::Ham(bits), w, |_, c| expect.push(c));
+            ilbm::shade(&values.iter().map(|&v| v as u8).collect::<Vec<u8>>(), &pal, Mode::Ham(bits), w, |_, c| expect.push(c));
             assert_eq!(decode(&values, w, &pal, bits), expect, "bits {bits} lead {lead}");
         }
     }
@@ -70,18 +70,18 @@ fn pictures_from_ham_values_come_back() {
         let pal = palette(bits);
         let (w, h) = (24, 6);
         let mut seed = 3;
-        let mut values = vec![0u8; w * h];
+        let mut values = vec![0u16; w * h];
         for row in values.chunks_mut(w) {
             let mut held = pal[0];
             for v in row.iter_mut() {
                 // Colour changes that really change: a new base colour, or another level.
                 let control = (noise(&mut seed) * 4.0) as u32;
-                let data = (noise(&mut seed) * (1u32 << bits) as f32) as u8;
-                let candidate = (control << bits) as u8 | data;
+                let data = (noise(&mut seed) * (1u32 << bits) as f32) as u16;
+                let candidate = (control << bits) as u16 | data;
                 let next = decode(&[candidate], 1, &pal, bits)[0];
                 if next == held {
                     // A base colour that is different.
-                    *v = (0..1u8 << bits).find(|&i| pal[i as usize] != held).unwrap_or(0);
+                    *v = (0..1u16 << bits).find(|&i| pal[i as usize] != held).unwrap_or(0);
                 } else {
                     *v = candidate;
                 }
@@ -98,11 +98,11 @@ fn pictures_from_ham_values_come_back() {
     }
 }
 
-fn apply_one(pal: &[Rgb], bits: u32, held: Rgb, v: u8) -> Rgb {
+fn apply_one(pal: &[Rgb], bits: u32, held: Rgb, v: u16) -> Rgb {
     // Decode one value on top of a held colour by decoding it after a value that sets that colour is not possible
     // in general, so replay: the held colour only matters for modifies.
     let control = u32::from(v) >> bits;
-    let data = v & ((1u32 << bits) - 1) as u8;
+    let data = (v & ((1 << bits) - 1)) as u8;
     let mut c = held;
     let level = |old: u8| if bits == 4 { (data << 4) | data } else { (data << 2) | (old & 3) };
     match control {
@@ -195,7 +195,7 @@ fn rows_are_encoded_from_x_and_the_left_is_kept() {
     let rgb = photo(w, h);
     let pal = base_palette(&rgb, w, 4, &[], &Options::quick());
     for o in [Options::quick(), Options::best()] {
-        let mut values = vec![0xA5u8 & 0x3F; w * h];
+        let mut values = vec![0xA5u16 & 0x3F; w * h];
         let before = values.clone();
         encode_rows(&rgb, w, &pal, 4, &mut values, 2..6, &|row| row * 5, &o);
         for y in 0..h {
@@ -207,7 +207,7 @@ fn rows_are_encoded_from_x_and_the_left_is_kept() {
             }
         }
         // The encoded part continues from the held colour the kept left part gives.
-        let mut all = vec![0u8; w * h];
+        let mut all = vec![0u16; w * h];
         encode_rows(&rgb, w, &pal, 4, &mut all, 0..h, &|_| 0, &Options { look_ahead: o.look_ahead, ..Options::quick() });
         if o.dither == Dither::None {
             let mut again = all.clone();

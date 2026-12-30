@@ -810,7 +810,9 @@ pub fn stopped_68k(ui: &mut Ui, stop: &Stop, shown: &mut crate::amiga_debug::Sho
     ui.add_space(4.0);
     egui::Frame::new().fill(ui.visuals().faint_bg_color).inner_margin(egui::Margin::same(6)).corner_radius(4.0).show(ui, |ui| {
         ui.horizontal(|ui| {
-            ui.label(RichText::new(crate::i18n::tf!("Stopped at {}", place_68k(now.pc(), now.source, assembly))).strong());
+            let place = place_68k(now.pc(), now.source, assembly);
+            let by_dsp = now.dsp.as_ref().is_some_and(|dsp| dsp.stopped);
+            ui.label(RichText::new(if by_dsp { crate::i18n::tf!("Stopped by the signal processor, with the 680x0 at {place}") } else { crate::i18n::tf!("Stopped at {}", place) }).strong());
         });
         ui.horizontal(|ui| {
             if ui.small_button(crate::i18n::tr("Carry on")).on_hover_text(crate::i18n::tr("Runs on until the next breakpoint")).clicked() {
@@ -827,6 +829,9 @@ pub fn stopped_68k(ui: &mut Ui, stop: &Stop, shown: &mut crate::amiga_debug::Sho
                 && let Some(address) = cursor
             {
                 asks.push(Ask::Amiga(AmigaAsk::RunTo(address)));
+            }
+            if shown.live.is_some() && ui.small_button(crate::i18n::tr("One instruction")).on_hover_text(crate::i18n::tr("Runs one instruction, wherever it is, into the ROM too")).clicked() {
+                asks.push(Ask::Amiga(AmigaAsk::StepInstruction));
             }
         });
         if let Some(reason) = &stop.reason {
@@ -880,6 +885,20 @@ pub fn stopped_68k(ui: &mut Ui, stop: &Stop, shown: &mut crate::amiga_debug::Sho
             ui.label(mono(now.long(r[amiga::A7]).map(|top| format!("(SP) {top:08X}")).unwrap_or_default()));
             ui.end_row();
         });
+        // The signal processor first if it's what stopped, and else after the other chips.
+        if let Some(dsp) = now.dsp.as_ref().filter(|dsp| dsp.stopped) {
+            let line = assembly.and_then(|a| a.dsp_line_at(dsp.coming?, &dsp.first).map(|(file, line)| (a.files.get(file), line)));
+            dsp_section(ui, dsp, before.as_ref().and_then(|b| b.dsp.as_deref()), line, &mut asks);
+        }
+        // The instructions themselves, first of all where there's no source for them.
+        if !now.code.is_empty() {
+            egui::CollapsingHeader::new(crate::i18n::tr("Instructions")).id_salt(("debug-code", now.source.is_none())).default_open(now.source.is_none()).show(ui, |ui| {
+                for (n, (at, words)) in now.code.iter().enumerate() {
+                    let text = mono(format!("{}{at:08X}  {words}", if n == 0 { "> " } else { "  " }));
+                    ui.label(if n == 0 { text.color(theme::accent()) } else { text });
+                }
+            });
+        }
         // The calls it's inside.
         let calls = amiga::call_stack(now, &shown.program);
         egui::CollapsingHeader::new(crate::i18n::tf!("Call stack ({})", calls.len())).id_salt("debug-calls").default_open(true).show(ui, |ui| {
@@ -913,6 +932,13 @@ pub fn stopped_68k(ui: &mut Ui, stop: &Stop, shown: &mut crate::amiga_debug::Sho
                 }
             }
         });
+        if let Some(chips) = &now.chips {
+            chips_section(ui, chips, before.as_ref().and_then(|b| b.chips.as_deref()), code);
+        }
+        if let Some(dsp) = now.dsp.as_ref().filter(|dsp| !dsp.stopped) {
+            let line = assembly.and_then(|a| a.dsp_line_at(dsp.coming?, &dsp.first).map(|(file, line)| (a.files.get(file), line)));
+            dsp_section(ui, dsp, before.as_ref().and_then(|b| b.dsp.as_deref()), line, &mut asks);
+        }
         // The custom chips' registers, as the emulator keeps them: those not 0.
         egui::CollapsingHeader::new(crate::i18n::tr("Custom chips")).id_salt("debug-custom").default_open(false).show(ui, |ui| {
             if !now.has(amiga::CUSTOM, 2) {
@@ -961,6 +987,145 @@ pub fn stopped_68k(ui: &mut Ui, stop: &Stop, shown: &mut crate::amiga_debug::Sho
         asks.push(Ask::Amiga(AmigaAsk::Read(regions)));
     }
     asks
+}
+
+/// What the built-in Amiga's chips are doing: the beam, the copper with its list, the blitter, the screen, and AAA's own
+/// registers.
+fn chips_section(ui: &mut Ui, chips: &crate::amiga_debug::ChipsNow, before: Option<&crate::amiga_debug::ChipsNow>, code: &mut CodeMarks) {
+    use limoniter_amiga::debug::Doing;
+    let mono = |text: String| RichText::new(text).monospace().size(12.0);
+    let quiet = |text: String| RichText::new(text).size(11.5).color(theme::text_dim());
+    let now = &chips.now;
+    // An address that's gone to in the window on memory.
+    let place = |ui: &mut Ui, at: u32, code: &mut CodeMarks| {
+        if ui.link(mono(format!("${at:X}"))).on_hover_text(crate::i18n::tr("Shows the memory there")).clicked() {
+            code.memory_at = format!("${at:X}");
+        }
+    };
+    egui::CollapsingHeader::new(crate::i18n::tr("Beam, copper and blitter")).id_salt("debug-chips").default_open(false).show(ui, |ui| {
+        let (line, across) = now.beam;
+        ui.label(quiet(match now.raster {
+            Some(raster) => crate::i18n::tf!("The beam: line {line}, pixel {across}, sending line {raster} of the picture"),
+            None => crate::i18n::tf!("The beam: line {line}, colour clock {across}"),
+        }));
+        ui.label(quiet(if now.blitting { crate::i18n::tr("The blitter: at work") } else { crate::i18n::tr("The blitter: nothing to do") }.into()));
+        ui.horizontal_wrapped(|ui| {
+            ui.label(quiet(crate::i18n::tf!("The screen: {}", crate::amiga_aaa_hw::screen(now))));
+            for at in &now.planes {
+                place(ui, *at, code);
+            }
+        });
+        let level = match now.copper.level {
+            1 => crate::i18n::tr(", for the blitter"),
+            2 => crate::i18n::tr(", after a wait"),
+            3 => crate::i18n::tr(", from the frame's start"),
+            _ => "",
+        };
+        let doing = match now.copper.doing {
+            Doing::Stopped => crate::i18n::tr("The copper: stopped until the next frame"),
+            Doing::Running => crate::i18n::tr("The copper: running"),
+            Doing::Waiting => crate::i18n::tr("The copper: waiting"),
+        };
+        ui.label(quiet(format!("{doing}{level}")));
+        for (at, words) in &chips.copper {
+            let here = *at == now.copper.at;
+            let text = mono(format!("{}{at:08X}  {words}", if here { "> " } else { "  " }));
+            ui.label(if here { text.color(theme::accent()) } else { text });
+        }
+    });
+    if chips.registers.is_empty() {
+        return;
+    }
+    let value = |chips: &crate::amiga_debug::ChipsNow, offset: u16| chips.registers.iter().find(|(there, _)| *there == offset).map(|(_, value)| *value);
+    egui::CollapsingHeader::new(crate::i18n::tr("AAA's registers")).id_salt("debug-aaa").default_open(false).show(ui, |ui| {
+        for (part, registers) in crate::amiga_aaa_hw::parts() {
+            let some: Vec<_> = registers.iter().filter_map(|register| Some((register, value(chips, register.offset).filter(|value| *value != 0)?))).collect();
+            if some.is_empty() {
+                continue;
+            }
+            ui.label(quiet(crate::i18n::tr(part).into()));
+            egui::Grid::new(("debug-aaa", part)).num_columns(3).spacing([10.0, 1.0]).striped(true).show(ui, |ui| {
+                for (register, value_now) in some {
+                    let changed = before.and_then(|b| value(b, register.offset)).is_some_and(|was| was != value_now);
+                    let name = mono(register.name.clone());
+                    ui.label(if changed { name.color(theme::accent()).strong() } else { name }).on_hover_text(format!("$DFF{:03X}", register.offset));
+                    ui.label(mono(format!("${value_now:08X}")));
+                    ui.label(quiet(crate::i18n::tr(register.about).into()));
+                    ui.end_row();
+                }
+            });
+        }
+    });
+}
+
+/// The DSP3210: where it is, its registers, its accumulators with what the adder and the multiplier are given of them, and
+/// what's still on its way to memory.
+fn dsp_section(ui: &mut Ui, dsp: &crate::amiga_debug::DspNow, before: Option<&crate::amiga_debug::DspNow>, line: Option<(Option<&std::path::PathBuf>, usize)>, asks: &mut Vec<crate::remote_debug::Ask>) {
+    use limoniter_dsp3210::Level;
+    let mono = |text: String| RichText::new(text).monospace().size(12.0);
+    let quiet = |text: String| RichText::new(text).size(11.5).color(theme::text_dim());
+    let marked = |text: String, changed: bool| if changed { mono(text).color(theme::accent()).strong() } else { mono(text) };
+    egui::CollapsingHeader::new(crate::i18n::tr("Signal processor (DSP3210)")).id_salt(("debug-dsp", dsp.stopped)).default_open(dsp.stopped).show(ui, |ui| {
+        ui.label(quiet(match (dsp.level, dsp.coming) {
+            (Level::Reset, _) => crate::i18n::tr("Held in reset").into(),
+            (Level::Dead, _) => crate::i18n::tr("Stopped by an error it had no program for").into(),
+            (Level::Boot, _) => crate::i18n::tr("Starting").into(),
+            (_, None) => crate::i18n::tr("Waiting for an interrupt").into(),
+            (_, Some(at)) => match line {
+                Some((Some(file), line)) => crate::i18n::tf!("At ${at:X}, line {} of {}", line + 1, file.file_name().unwrap_or_default().to_string_lossy()),
+                _ => crate::i18n::tf!("At ${at:X}"),
+            },
+        }));
+        if ui.add_enabled(dsp.coming.is_some(), egui::Button::new(crate::i18n::tr("Step the DSP")).small()).on_hover_text(crate::i18n::tr("Runs one of its instructions, and whatever the processor does meanwhile")).clicked() {
+            asks.push(crate::remote_debug::Ask::Amiga(crate::amiga_debug::AmigaAsk::StepDsp));
+        }
+        for (n, (at, words)) in dsp.code.iter().enumerate() {
+            let text = mono(format!("{}{at:08X}  {words}", if n == 0 { "> " } else { "  " }));
+            ui.label(if n == 0 { text.color(theme::accent()) } else { text });
+        }
+        egui::Grid::new("dsp-registers").num_columns(4).spacing([10.0, 1.0]).show(ui, |ui| {
+            for (n, value) in dsp.r.iter().enumerate().skip(1) {
+                ui.label(marked(format!("r{n:<2} {value:08X}"), before.is_some_and(|b| b.r[n] != *value)));
+                if n % 4 == 0 {
+                    ui.end_row();
+                }
+            }
+        });
+        // An answer reaches the adder at once and the multiplier two instructions late, which is what goes wrong.
+        ui.label(quiet(crate::i18n::tr("Accumulators, and what the multiplier is still given:").into()));
+        let number = |raw: u64| format!("{:.7}", limoniter_dsp3210::float::to_f64(raw));
+        egui::Grid::new("dsp-accumulators").num_columns(3).spacing([10.0, 1.0]).show(ui, |ui| {
+            for n in 0..4 {
+                let [now, _, late] = [0, 1, 2].map(|when: usize| dsp.a[when][n]);
+                ui.label(mono(format!("a{n}")));
+                ui.label(marked(number(now), before.is_some_and(|b| b.a[0][n] != now))).on_hover_text(format!("${now:010X}"));
+                ui.label(if late == now { quiet("=".into()) } else { mono(number(late)).color(theme::accent()) });
+                ui.end_row();
+            }
+        });
+        let flags = |bits: u8| "NZVC".chars().enumerate().map(|(bit, name)| if bits >> bit & 1 != 0 { name } else { '-' }).collect::<String>();
+        let (whole, float, branch) = dsp.flags;
+        ui.label(mono(crate::i18n::tf!("Flags {}, of the accumulators {}, for a branch now {}", flags(whole), flags(float), flags(branch))));
+        for (after, at, data, bytes) in &dsp.stores {
+            let digits = usize::from(*bytes) * 2;
+            let after = after + 1;
+            ui.label(quiet(crate::i18n::tf!("On its way: ${data:0digits$X} to ${at:X}, there for instruction {after} from now")));
+        }
+        if let Some((start, length, left, times)) = dsp.looping {
+            ui.label(quiet(crate::i18n::tf!("In a loop of {length} from ${start:X}: {left} to do this time, and {times} times more")));
+        }
+        if !dsp.own.is_empty() {
+            egui::CollapsingHeader::new(crate::i18n::tr("Its own memory")).id_salt("dsp-memory").default_open(false).show(ui, |ui| {
+                egui::ScrollArea::vertical().id_salt("dsp-memory").max_height(180.0).show_rows(ui, 14.0, dsp.own.len() / 16, |ui, rows| {
+                    for row in rows {
+                        let bytes = &dsp.own[row * 16..row * 16 + 16];
+                        let words: Vec<String> = bytes.as_chunks::<4>().0.iter().map(|word| format!("{:08X}", u32::from_be_bytes(*word))).collect();
+                        ui.label(mono(format!("{:04X}  {}", 0xE000 + row * 16, words.join(" "))));
+                    }
+                });
+            });
+        }
+    });
 }
 
 /// The conditions on breakpoints, by address.

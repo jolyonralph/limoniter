@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>7. The display · The AAA Programming Manual</title>
+  <meta name="description" content="A picture has four parts: where the monitor&#x27;s beam goes, the window the picture&#x27;s in, how its data are fetched, and what kind of pixels they are.">
+  <link rel="canonical" href="https://limoniter.com/aaa-manual/07-the-display.html">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://limoniter.com/aaa-manual/07-the-display.html">
+  <meta property="og:site_name" content="Limoniter">
+  <meta property="og:title" content="7. The display · The AAA Programming Manual">
+  <meta property="og:description" content="A picture has four parts: where the monitor&#x27;s beam goes, the window the picture&#x27;s in, how its data are fetched, and what kind of pixels they are.">
+  <meta property="og:image" content="https://limoniter.com/images/social.png">
+  <link rel="icon" type="image/png" href="../images/icon.png">
+  <link rel="stylesheet" href="../css/style.css">
+  <script src="../js/main.js" defer></script>
+</head>
+<body>
+  <!-- Made from data/aaa-manual/07-the-display.md by tools/make-howtocode.py. Change that file, not this one. -->
+  <a class="skip" href="#main">Skip to the content</a>
+
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="../index.html">
+        <img src="../images/icon.png" alt="" width="32" height="32">
+        <span>Limoniter</span>
+      </a>
+      <button class="menu-button" aria-expanded="false" aria-controls="nav">Menu</button>
+      <nav id="nav" class="nav">
+        <a href="../index.html#ide">IDE</a>
+        <a href="../index.html#features">Everyday work</a>
+        <a href="../index.html#retro">Older computers</a>
+        <a href="../index.html#machines">Machines</a>
+        <a href="../index.html#send">Send to device</a>
+        <a href="../index.html#screens">Screenshots</a>
+        <a href="../index.html#get">Download</a>
+        <a href="../whats-new.html">What's new</a>
+        <a href="index.html">Guide</a>
+        <a href="https://github.com/jolyonralph/limoniter" class="nav-github">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="section article guide">
+    <div class="wrap guide-layout">
+      <nav class="guide-pages" aria-label="The guide">
+        <p class="guide-pages-title">The AAA Programming Manual</p>
+        <ol>
+<li><a href="index.html">The AAA Programming Manual</a></li>
+<li><a href="01-introduction.html">1. Introduction</a></li>
+<li><a href="02-the-machine.html">2. The machine</a></li>
+<li><a href="03-a-first-program.html">3. A first program, with the system</a></li>
+<li><a href="04-drawing-and-pixels.html">4. Drawing and pixels</a></li>
+<li><a href="05-programs-for-every-amiga.html">5. Programs for every Amiga</a></li>
+<li><a href="06-taking-the-hardware.html">6. Taking the hardware</a></li>
+<li><a href="07-the-display.html" aria-current="page">7. The display</a></li>
+<li><a href="08-the-copper.html">8. The copper</a></li>
+<li><a href="09-the-blitter.html">9. The blitter</a></li>
+<li><a href="10-sprites-and-the-overlay.html">10. Sprites and the overlay</a></li>
+<li><a href="11-sound.html">11. Sound</a></li>
+<li><a href="12-genlock.html">12. Genlock</a></li>
+<li><a href="13-discs-and-disks.html">13. Discs and disks</a></li>
+<li><a href="14-the-dsp.html">14. The DSP3210</a></li>
+<li><a href="15-speed-and-timing.html">15. Speed and timing</a></li>
+<li><a href="16-converting-aa-games-and-demos.html">16. Converting AA games and demos</a></li>
+<li><a href="17-registers.html">17. Index of registers</a></li>
+<li><a href="18-calls.html">18. Index of calls</a></li>
+<li><a href="19-what-isnt-certain.html">19. What isn&#x27;t certain</a></li>
+        </ol>
+      </nav>
+      <div class="guide-page">
+        <p class="back"><a href="../index.html">‹ Limoniter</a></p>
+        <h1>7. The display</h1>
+        <div class="article-lead">
+<p>A picture has four parts: where the monitor's beam goes, the window the picture's in, how its data are fetched, and what kind of pixels they are. <code>Top</code> in <code>start.i</code> writes all of them for 640x480, and this chapter's about what's in it.</p>
+        </div>
+<nav class="contents" aria-label="On this page">
+<ul>
+<li><a href="#the-kinds-of-pixel">The kinds of pixel</a></li>
+<li><a href="#the-window-and-the-fetch">The window and the fetch</a></li>
+<li><a href="#a-line-early">A line early</a></li>
+<li><a href="#colours">Colours</a></li>
+<li><a href="#lines-sent-more-than-once">Lines sent more than once</a></li>
+<li><a href="#scrolling">Scrolling</a></li>
+<li><a href="#two-playfields-ham-and-more-planes">Two playfields, HAM and more planes</a></li>
+<li><a href="#your-own-monitor">Your own monitor</a></li>
+</ul>
+</nav>
+<h2 id="the-kinds-of-pixel">The kinds of pixel</h2>
+<p><code>BPLCON3</code>, bits 14 to 12, says which, if bit 0 of <code>BPLCON0</code> (<strong>ENBPLCN3</strong>) is set. Without that bit it's planes, as on ECS.</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Value</th>
+<th scope="col">Kind</th>
+<th scope="col">A pixel</th>
+<th scope="col">640 of them</th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">0</th>
+<td>Planes</td>
+<td>a bit in each of up to 16</td>
+<td>80 bytes a plane</td>
+</tr>
+<tr>
+<th scope="row">1</th>
+<td>Hybrid</td>
+<td>24 bits, a byte in each of three planes</td>
+<td>1920</td>
+</tr>
+<tr>
+<th scope="row">2</th>
+<td>Chunky</td>
+<td>16 bits</td>
+<td>1280</td>
+</tr>
+<tr>
+<th scope="row">3</th>
+<td>PackLut</td>
+<td>32 bits to 4x4 pixels: two pens and a mask</td>
+<td>160 a line, on average</td>
+</tr>
+<tr>
+<th scope="row">4</th>
+<td>Half 4</td>
+<td>4 bits, a pen</td>
+<td>320</td>
+</tr>
+<tr>
+<th scope="row">5</th>
+<td>Half 8</td>
+<td>8 bits, a pen</td>
+<td>640</td>
+</tr>
+<tr>
+<th scope="row">6</th>
+<td>Half 2</td>
+<td>2 bits, a pen</td>
+<td>160</td>
+</tr>
+<tr>
+<th scope="row">7</th>
+<td>PackHy</td>
+<td>64 bits to 4x4 pixels: two colours of 24 bits and a mask</td>
+<td>320, on average</td>
+</tr>
+</tbody></table></div>
+<p>For the chunky kinds put 1 in <code>BPLCON0</code>'s count of planes, and for hybrid 5. <em>Hybrid's three are planes 1 (blue), 3 (green) and 5 (red).</em></p>
+<p><a href="examples/ch07_kinds.s"><code>examples/ch07_kinds.s</code></a> shows four of them one above another, changed by the copper.</p>
+<figure class="guide-shot"><img src="images/kinds.png" alt="Four bands of the same colours, coarse and fine" loading="lazy"></figure>
+<p>The first band is Half 8, the second Chunky, the third PackLut (the first band's memory by four, and the mask makes patterns of two pens), and the last Hybrid, with every colour there is.</p>
+<h3 id="the-packed-kinds">The packed kinds</h3>
+<p>Four lines of the picture come from one row of memory. That's a longword (PackLut) or two (PackHy) for each four pixels across. Of PackLut's:</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Bits</th>
+<th scope="col"></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">31–24</th>
+<td>the pen where the mask's bit is 0</td>
+</tr>
+<tr>
+<th scope="row">23–16</th>
+<td>the pen where it's 1</td>
+</tr>
+<tr>
+<th scope="row">15–0</th>
+<td>the mask: 15 is the top left, 12 the top right, 0 the bottom right</td>
+</tr>
+</tbody></table></div>
+<p>PackHy has its two colours first, 24 bits each, and then the same mask. A whole 640x480 picture is 76,800 bytes in PackLut and 153,600 in PackHy. That's what they're for: film, one picture after another, from a disk or a CD that can't bring more.</p>
+<p>The rows count from the line at which the window opens.</p>
+<h2 id="the-window-and-the-fetch">The window and the fetch</h2>
+<p><strong>The window</strong> is where the picture shows. <code>DIWSTRTX</code> has its first line in the upper half and its first pixel in the lower, and <code>DIWSTOPX</code> the line and the pixel after its last. In these examples it's line 40, pixel 258, to line 520, pixel 898.</p>
+<p><strong>The fetch</strong> is when the data are brought: <code>DDFSTRT</code> to <code>DDFSTOP</code>. The picture's first pixel shows a fixed time after <code>DDFSTRT</code>, and that time depends on the kind:</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Kind</th>
+<th scope="col">Low resolution</th>
+<th scope="col">High</th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">Up to 8 planes</th>
+<td>34</td>
+<td>18</td>
+</tr>
+<tr>
+<th scope="row">9 to 16 planes</th>
+<td>66</td>
+<td>34</td>
+</tr>
+<tr>
+<th scope="row">All the others</th>
+<td>40</td>
+<td>40</td>
+</tr>
+</tbody></table></div>
+<p>So <code>DDFSTRT</code> is the picture's left edge less that, and <code>DDFSTOP</code> is <code>DDFSTRT</code> and the picture's width less 32. All are in high resolution pixels of the monitor.</p>
+<p>Both registers are written in an odd way, from when they had fewer bits. For a pixel <code>x</code> it's <code>x</code> over 4, with bit 1 of <code>x</code> in bit 15. Pixel 218 is <code>$8036</code>:</p>
+<div class="code-block"><pre><code>	CWORD	DDFSTRT,#(218&gt;&gt;2)|((218&amp;2)&lt;&lt;14)</code></pre></div>
+<p><strong>If the picture's shifted by a few pixels or has rubbish at one edge</strong>, it's nearly always this.</p>
+<h2 id="a-line-early">A line early</h2>
+<p>Andrea takes what you've written for the display at <strong>pixel 10</strong> of each line. She fetches a line's data on the line before it's shown. So a change on line <code>v</code>, after pixel 10 and before <code>DDFSTRT</code>, is in what's fetched on <code>v</code>, and it shows on <code>v+1</code>.</p>
+<p>What this means:</p>
+<ul><li>Change things that belong together in one go, early in the line. The copper's fast enough.</li><li>You can't change the kind of pixel, or a scroll, halfway along a line. On older Amigas you could.</li><li><strong>Colours are different.</strong> They change at once, wherever the beam is.</li></ul>
+<h2 id="colours">Colours</h2>
+<p><code>COLORNW</code> is 256 longwords from <code>$DFFC00</code>, each <code>$00RRGGBB</code>. Reading them is at <code>$DFF800</code>. The old <code>COLOR00</code> to <code>COLOR31</code> reach the first 32 in 12 bits.</p>
+<p>There are no banks and no halves to write separately. One copper instruction can fill as many as you like.</p>
+<p><strong>BASEN</strong>, bit 6 of <code>BPLCON3</code>, lets a picture's pens begin somewhere else in the table: <code>BPLOFFN</code> has what's added for the playfields and sprites. Two pictures of 16 colours can then each have their own 16. With BASEN and something in <code>BPLCON4</code>'s upper byte, the pens are turned over by that instead (exclusive or), as AA's are.</p>
+<h2 id="lines-sent-more-than-once">Lines sent more than once</h2>
+<p>A VGA monitor can't show 240 lines. So send each twice: bit 15 of <code>BPLCON3</code> (<strong>LINERPTEN</strong>) with bits 8 and 7 saying how many times, less than four: 2 there is twice, 1 three times and 0 four. The copper, the window and the sprites then count lines of the picture and not of the monitor. This is how the 320x240 modes work.</p>
+<h2 id="scrolling">Scrolling</h2>
+<p><code>BPLxMOD</code> and the pointers do most of it, as ever: a pointer can start at any longword, and the fetch puts right a start in the middle of one. The rest, less than a longword, is <code>BPLCON1</code>'s, in units of two high resolution pixels:</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Kind</th>
+<th scope="col">Up to (low resolution)</th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">Planes, Half 2</th>
+<td>15</td>
+</tr>
+<tr>
+<th scope="row">Half 4</th>
+<td>7</td>
+</tr>
+<tr>
+<th scope="row">Half 8, PackLut</th>
+<td>3</td>
+</tr>
+<tr>
+<th scope="row">Chunky</th>
+<td>1</td>
+</tr>
+<tr>
+<th scope="row">Hybrid, PackHy</th>
+<td>0</td>
+</tr>
+</tbody></table></div>
+<p>In high resolution it's half as much. The kinds with none can only move by whole longwords.</p>
+<p>When you scroll, fetch one unit more than the window's wide, and take that from the modulo.</p>
+<h2 id="two-playfields-ham-and-more-planes">Two playfields, HAM and more planes</h2>
+<p>These need planes. <code>BPLCON0</code>'s count is five bits now, 14 to 12 and then 5 and 4 above them, up to 16. Two playfields can have eight planes each, so 255 colours over 256. HAM is as it was with six planes. With bit 7 set it's HAM8, in which planes 1 and 2 say what to do, or HAM10 if there are ten planes, whose eight others then replace a whole gun.</p>
+<p>With one plane and a chunky picture there's a second playfield of another sort: the overlay, in <a href="10-sprites-and-the-overlay.html">chapter 10</a>.</p>
+<h2 id="your-own-monitor">Your own monitor</h2>
+<p>Twelve registers say what the beam does. Unlock them, write them, and lock them:</p>
+<div class="code-block"><pre><code>	move.w	#$0010,BEAMCON0(a5)	; BEAMEN: what was set is let go
+	move.l	#909,HTOTALX(a5)	; pixels to a line, less one
+	...
+	move.w	#$0410,BEAMCON0(a5)	; and BEAMLCK: nobody else can now</code></pre></div>
+<p>Three that are known to work here, and what Limoniter's own modes use:</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col"></th>
+<th scope="col">640x480</th>
+<th scope="col">800x560</th>
+<th scope="col">1024x768</th>
+</tr></thead><tbody>
+<tr>
+<th scope="row"><code>HTOTALX</code></th>
+<td>909</td>
+<td>1033</td>
+<td>1323</td>
+</tr>
+<tr>
+<th scope="row"><code>HSSTRTX</code>, <code>HSSTOPX</code></th>
+<td><code>$48</code>, <code>$8C</code></td>
+<td><code>$48</code>, <code>$8C</code></td>
+<td><code>$48</code>, <code>$B0</code></td>
+</tr>
+<tr>
+<th scope="row"><code>HBSTRTX</code>, <code>HBSTOPX</code></th>
+<td>24, 258</td>
+<td>24, 226</td>
+<td>24, 276</td>
+</tr>
+<tr>
+<th scope="row"><code>VTOTAL</code></th>
+<td>524</td>
+<td>591</td>
+<td>807</td>
+</tr>
+<tr>
+<th scope="row"><code>VBSTRT</code>, <code>VBSTOP</code></th>
+<td>0, 36</td>
+<td>0, 28</td>
+<td>0, 36</td>
+</tr>
+<tr>
+<th scope="row"><code>VSSTRT</code>, <code>VSSTOP</code></th>
+<td>10, 12</td>
+<td>4, 8</td>
+<td>4, 10</td>
+</tr>
+<tr>
+<th scope="row">Pixel clock in <code>BPLCON3</code></th>
+<td><code>$0200</code></td>
+<td><code>$0400</code></td>
+<td><code>$0800</code></td>
+</tr>
+<tr>
+<th scope="row">Pixel clock, MHz</th>
+<td>28.6</td>
+<td>36.0</td>
+<td>64.0</td>
+</tr>
+<tr>
+<th scope="row">First pixel, first line</th>
+<td>258, 40</td>
+<td>226, 28</td>
+<td>276, 36</td>
+</tr>
+</tbody></table></div>
+<p><strong>The pixel clock is in <code>BPLCON3</code></strong>, so your copper list writes it every frame, beside the kind of pixel. Leave it out and the picture stops being one.</p>
+<p>A real monitor can be damaged by the wrong numbers. An emulated one can't, so try them here first.</p>
+<p>---</p>
+        <nav class="pager" aria-label="Back and next">
+<a class="pager-back" href="06-taking-the-hardware.html"><span>Back</span>6. Taking the hardware</a>
+<a class="pager-next" href="08-the-copper.html"><span>Next</span>8. The copper</a>
+        </nav>
+      </div>
+    </div>
+  </main>
+
+  <footer class="bottom">
+    <div class="wrap bottom-inner">
+      <p><img src="../images/icon.png" alt="" width="20" height="20"> The AAA Programming Manual is CC0: copy it, change it, use it for anything. Limoniter is free software under the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>.</p>
+      <p><a href="../index.html#name">Why is it called Limoniter?</a> · <a href="https://github.com/jolyonralph/limoniter">GitHub</a> · <a href="../features.html">Full feature list</a> · <a href="../formats.html">File formats</a> · <a href="../whats-new.html">What's new</a> · <a href="../compare.html">How it compares</a></p>
+    </div>
+  </footer>
+
+  <dialog class="lightbox" aria-label="Screenshot">
+    <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    <img alt="">
+  </dialog>
+</body>
+</html>

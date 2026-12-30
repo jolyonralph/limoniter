@@ -39,6 +39,8 @@ pub(super) enum Target {
     Mac,
     /// The IBM PC built into Limoniter (see `pc_host`).
     Pc,
+    /// The Amiga built into Limoniter (see `amiga_machine_host`).
+    Amiga,
 }
 
 pub(super) const BUILT_IN_NAME: &str = "Built-in Spectrum";
@@ -77,9 +79,11 @@ pub(super) enum SessionKind {
     /// The built-in Archimedes, in the same way.
     Archimedes { machine: Box<super::arc_host::ArcRun>, doc_id: u64, run: Box<Runnable>, texture: Option<egui::TextureHandle>, error: Option<String>, shown: u64 },
     /// The built-in Macintosh, in the same way.
-    Mac { machine: Box<super::mac_host::MacRun>, doc_id: u64, run: Option<Box<Runnable>>, texture: Option<egui::TextureHandle>, error: Option<String>, shown: u64 },
+    Mac { machine: Box<super::mac_host::MacRun>, doc_id: u64, run: Option<Box<Runnable>>, saved: Option<Box<crate::machine_store::Saved>>, texture: Option<egui::TextureHandle>, error: Option<String>, shown: u64 },
     /// The built-in PC, in the same way.
     Pc { machine: Box<super::pc_host::PcRun>, doc_id: u64, run: Box<Runnable>, texture: Option<egui::TextureHandle>, error: Option<String>, shown: u64 },
+    /// The built-in Amiga, drawn in a panel beside the disk or program it was run from.
+    Amiga { machine: Box<super::amiga_machine_host::AmigaRun>, doc_id: u64, run: Box<Runnable>, texture: Option<egui::TextureHandle>, error: Option<String>, shown: u64 },
 }
 
 /// Watchpoints in an emulator that reports only where it stopped: what was last sent, the watchpoints it was made
@@ -139,6 +143,8 @@ pub(super) struct Running {
     pub bios_get: Option<Box<super::bios_get_host::BiosBox>>,
     /// The boot block scan and brainfile boxes, when they're open (see `amiga_bootblock_host`).
     pub boot_blocks: super::amiga_bootblock_host::BootBoxes,
+    /// The question about a hard disk F9 is to start an Amiga with (see `amiga_machine_host`).
+    pub asked_disk: Option<Box<super::amiga_machine_host::DiskQuestion>>,
     /// Retro, Machines, Tests, while it's open.
     pub pc_tests: Option<Box<super::pc_tests_host::TestsBox>>,
     /// The Install NextSync box, when it's open (see `next_install_host`).
@@ -384,6 +390,7 @@ impl Limoniter {
             Target::Archimedes => super::arc_host::TARGET_NAME.to_string(),
             Target::Mac => super::mac_host::TARGET_NAME.to_string(),
             Target::Pc => super::pc_host::TARGET_NAME.to_string(),
+            Target::Amiga => super::amiga_machine_host::TARGET_NAME.to_string(),
             Target::Device(n) => self.sends.devices.get(n).map_or_else(String::new, |device| device.name.clone()),
         }
     }
@@ -431,6 +438,9 @@ impl Limoniter {
         if name == super::pc_host::TARGET_NAME {
             return Some(Target::Pc);
         }
+        if name == super::amiga_machine_host::TARGET_NAME {
+            return Some(Target::Amiga);
+        }
         self.sends.devices.iter().position(|device| device.name == name).map(Target::Device)
     }
 
@@ -451,6 +461,7 @@ impl Limoniter {
             Target::Archimedes => super::arc_host::takes(run),
             Target::Mac => super::mac_host::takes(run),
             Target::Pc => super::pc_host::takes(run),
+            Target::Amiga => super::amiga_machine_host::takes(run),
             Target::Device(n) => {
                 let Some(device) = self.sends.devices.get(n) else {
                     return Err(crate::i18n::tr("It's no longer set up.").into());
@@ -499,6 +510,10 @@ impl Limoniter {
         if crate::retro::core_for(run.machine).is_some() {
             all.push((Target::Retro(run.machine), crate::retro::target_name(run.machine), self.suits(Target::Retro(run.machine), run)));
         }
+        // Ours is new, so what F9 picked before stays first until it's chosen.
+        if run.machine == Machine::Amiga {
+            all.push((Target::Amiga, self.target_name(Target::Amiga), self.suits(Target::Amiga, run)));
+        }
         all.extend((0..self.sends.devices.len()).map(|n| (Target::Device(n), self.sends.devices[n].name.clone(), self.suits(Target::Device(n), run))));
         all
     }
@@ -518,6 +533,7 @@ impl Limoniter {
             (Target::Archimedes, machine == Machine::Archimedes),
             (Target::Mac, machine == Machine::Mac),
             (Target::Pc, machine == Machine::Pc),
+            (Target::Amiga, machine == Machine::Amiga),
         ];
         all.extend(super::teaching_host::MACHINES.iter().map(|(m, _)| (Target::Teaching(*m), *m == machine)));
         all.extend(super::acorn_host::Model::ALL.iter().map(|m| (Target::Acorn(*m), m.runs(machine))));
@@ -562,6 +578,7 @@ impl Limoniter {
 
     /// Run on machine (F9): runs the file in front where its kind of program runs, asking the first time.
     pub(super) fn run_on_machine(&mut self) {
+        self.leave_dsp_for_its_program();
         // A Rust file in a Cargo project: the project is built in release and its program started.
         if self.run_cargo_project() {
             return;
@@ -588,6 +605,10 @@ impl Limoniter {
         }
         // Python runs with its environment's Python, and R with Rscript.
         if self.python_run_on_f9() {
+            return;
+        }
+        // An Amiga's hard disk starts an Amiga that has it, a PC's a PC, and a CD the Amiga with a drive for it.
+        if self.run_amiga_hard_disk() || self.run_pc_hard_disk() || self.run_amiga_cd() {
             return;
         }
         let runnable = match self.runnable() {
@@ -663,6 +684,10 @@ impl Limoniter {
 
     /// Run on, with the place chosen.
     pub(super) fn run_on_target(&mut self, target: Target) {
+        self.leave_dsp_for_its_program();
+        if target == Target::Amiga && (self.run_amiga_hard_disk() || self.run_amiga_cd()) || target == Target::Pc && self.run_pc_hard_disk() {
+            return;
+        }
         match self.runnable() {
             Ok(Some(runnable)) => match self.suits(target, &runnable) {
                 Ok(()) => self.begin_run(target),
@@ -707,6 +732,7 @@ impl Limoniter {
             Target::Archimedes => self.run_archimedes(run.clone()),
             Target::Mac => self.run_mac(run.clone()),
             Target::Pc => self.run_pc(run.clone()),
+            Target::Amiga => self.run_built_in_amiga(run.clone()),
             Target::Device(n) => {
                 let device = self.sends.devices[n].clone();
                 match &device.place {
@@ -1129,6 +1155,7 @@ impl Limoniter {
                 ui.label(RichText::new(title).color(theme::text_dim()).size(12.5));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     stop = crate::access::called(ui.add(Button::new(RichText::new(crate::i18n::tr("\u{D7}")).color(theme::text_dim())).frame(false)), "Switch it off").on_hover_text(crate::i18n::tr("Switch it off")).clicked();
+                    crate::full_screen::button(ui);
                     // Which Spectrum a tape is on, as the built-in Acorn machines have it: choosing another loads the
                     // tape again on it. A snapshot says which Spectrum it's from, so it has no choice.
                     if tape_session
@@ -1188,19 +1215,21 @@ impl Limoniter {
                 ui.add_space((ui.available_width() - width).max(0.0) / 2.0);
                 ui.allocate_exact_size(size, egui::Sense::hover())
             }).inner;
-            let response = ui.interact(rect, focus_id, egui::Sense::click());
-            crate::access::named(&response, egui::Role::Canvas, "The Spectrum's screen: typing goes to the Spectrum while it has the keyboard");
-            if let Some(texture) = texture {
-                ui.painter().image(texture.id(), rect, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
-            }
-            if response.clicked() {
-                response.request_focus();
-            }
-            if focused {
-                ui.painter().rect_stroke(rect, 0.0, egui::Stroke::new(2.0, theme::accent()), egui::StrokeKind::Outside);
-                ui.memory_mut(|m| m.set_focus_lock_filter(focus_id, egui::EventFilter { tab: true, horizontal_arrows: true, vertical_arrows: true, escape: true }));
-            }
-            control_hints_host::screen_hints(ui, &response, focused, &hint);
+            crate::full_screen::Screen::new(focus_id).show(ui, rect, |ui, rect, _| {
+                let response = ui.interact(rect, focus_id, egui::Sense::click());
+                crate::access::named(&response, egui::Role::Canvas, "The Spectrum's screen: typing goes to the Spectrum while it has the keyboard");
+                if let Some(texture) = texture {
+                    ui.painter().image(texture.id(), rect, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
+                }
+                if response.clicked() {
+                    response.request_focus();
+                }
+                if focused {
+                    crate::full_screen::ring(ui, rect);
+                    ui.memory_mut(|m| m.set_focus_lock_filter(focus_id, egui::EventFilter { tab: true, horizontal_arrows: true, vertical_arrows: true, escape: true }));
+                }
+                control_hints_host::screen_hints(ui, &response, focused, &hint);
+            });
             let words = match error {
                 Some(problem) => problem.clone(),
                 None if focused => crate::i18n::tf!("{hint} Click the text to type there again. On the keyboard below, click Caps Shift or Symbol Shift and then a key to press them together; both shifts is Extended mode."),
@@ -1430,6 +1459,7 @@ impl Limoniter {
         self.run_acorn_frames_for_screenshot(frames);
         self.run_archimedes_frames_for_screenshot(frames);
         self.run_mac_frames_for_screenshot(frames);
+        self.run_amiga_frames_for_screenshot(frames);
         for session in &mut self.running.sessions {
             if let SessionKind::Pc { machine, .. } = &mut session.kind {
                 for _ in 0..frames {
@@ -1477,6 +1507,10 @@ impl Limoniter {
         let Some(doc_id) = self.docs.get(self.active).map(|doc| doc.id) else {
             return;
         };
+        // A file that's taken in by a program in the built-in Amiga has that program's panel.
+        if let Some(doc_id) = self.debugged_with(self.active) {
+            return self.amiga_debug_panel(ui, doc_id);
+        }
         let breakpoints = self.breakpoint_addresses(doc_id);
         let assembly = self.running.assembled.as_ref().filter(|c| c.doc_id == doc_id).map(|c| c.assembly.clone());
         let doc_index = self.docs.iter().position(|d| d.id == doc_id);
@@ -1485,10 +1519,7 @@ impl Limoniter {
             (Some(i), Some(code)) => code.breakpoints.iter().filter(|l| **l < self.docs[i].text.line_count()).map(|l| (*l, self.docs[i].text.line(*l).to_string())).collect(),
             _ => Default::default(),
         };
-        let Some((target, debugging)) = self.running.sessions.iter_mut().find_map(|s| match &mut s.kind {
-            SessionKind::App { debug: Some(d), .. } if d.doc_id == doc_id => Some((s.target.clone(), d)),
-            _ => None,
-        }) else {
+        let Some((target, debugging)) = debugging_of(&mut self.running.sessions, doc_id) else {
             if let (Some(i), Some(code)) = (doc_index, code) {
                 self.docs[i].text.code = Some(code);
             }
@@ -1945,6 +1976,7 @@ fn free_port() -> Option<u16> {
 
 #[path = "amiga_debug_host.rs"]
 mod amiga_debug_host;
+pub(super) use amiga_debug_host::debugging_of;
 
 /// DOS's own hidden files, which only start as part of their disk.
 pub(super) fn is_dos_system_file(name: &str) -> bool {

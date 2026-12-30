@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>15. Speed and timing · The AAA Programming Manual</title>
+  <meta name="description" content="15. Speed and timing">
+  <link rel="canonical" href="https://limoniter.com/aaa-manual/15-speed-and-timing.html">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://limoniter.com/aaa-manual/15-speed-and-timing.html">
+  <meta property="og:site_name" content="Limoniter">
+  <meta property="og:title" content="15. Speed and timing · The AAA Programming Manual">
+  <meta property="og:description" content="15. Speed and timing">
+  <meta property="og:image" content="https://limoniter.com/images/social.png">
+  <link rel="icon" type="image/png" href="../images/icon.png">
+  <link rel="stylesheet" href="../css/style.css">
+  <script src="../js/main.js" defer></script>
+</head>
+<body>
+  <!-- Made from data/aaa-manual/15-speed-and-timing.md by tools/make-howtocode.py. Change that file, not this one. -->
+  <a class="skip" href="#main">Skip to the content</a>
+
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="../index.html">
+        <img src="../images/icon.png" alt="" width="32" height="32">
+        <span>Limoniter</span>
+      </a>
+      <button class="menu-button" aria-expanded="false" aria-controls="nav">Menu</button>
+      <nav id="nav" class="nav">
+        <a href="../index.html#ide">IDE</a>
+        <a href="../index.html#features">Everyday work</a>
+        <a href="../index.html#retro">Older computers</a>
+        <a href="../index.html#machines">Machines</a>
+        <a href="../index.html#send">Send to device</a>
+        <a href="../index.html#screens">Screenshots</a>
+        <a href="../index.html#get">Download</a>
+        <a href="../whats-new.html">What's new</a>
+        <a href="index.html">Guide</a>
+        <a href="https://github.com/jolyonralph/limoniter" class="nav-github">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="section article guide">
+    <div class="wrap guide-layout">
+      <nav class="guide-pages" aria-label="The guide">
+        <p class="guide-pages-title">The AAA Programming Manual</p>
+        <ol>
+<li><a href="index.html">The AAA Programming Manual</a></li>
+<li><a href="01-introduction.html">1. Introduction</a></li>
+<li><a href="02-the-machine.html">2. The machine</a></li>
+<li><a href="03-a-first-program.html">3. A first program, with the system</a></li>
+<li><a href="04-drawing-and-pixels.html">4. Drawing and pixels</a></li>
+<li><a href="05-programs-for-every-amiga.html">5. Programs for every Amiga</a></li>
+<li><a href="06-taking-the-hardware.html">6. Taking the hardware</a></li>
+<li><a href="07-the-display.html">7. The display</a></li>
+<li><a href="08-the-copper.html">8. The copper</a></li>
+<li><a href="09-the-blitter.html">9. The blitter</a></li>
+<li><a href="10-sprites-and-the-overlay.html">10. Sprites and the overlay</a></li>
+<li><a href="11-sound.html">11. Sound</a></li>
+<li><a href="12-genlock.html">12. Genlock</a></li>
+<li><a href="13-discs-and-disks.html">13. Discs and disks</a></li>
+<li><a href="14-the-dsp.html">14. The DSP3210</a></li>
+<li><a href="15-speed-and-timing.html" aria-current="page">15. Speed and timing</a></li>
+<li><a href="16-converting-aa-games-and-demos.html">16. Converting AA games and demos</a></li>
+<li><a href="17-registers.html">17. Index of registers</a></li>
+<li><a href="18-calls.html">18. Index of calls</a></li>
+<li><a href="19-what-isnt-certain.html">19. What isn&#x27;t certain</a></li>
+        </ol>
+      </nav>
+      <div class="guide-page">
+        <p class="back"><a href="../index.html">‹ Limoniter</a></p>
+        <h1>15. Speed and timing</h1>
+        <div class="article-lead">
+
+        </div>
+<nav class="contents" aria-label="On this page">
+<ul>
+<li><a href="#what-things-take">What things take</a></li>
+<li><a href="#the-bus">The bus</a></li>
+<li><a href="#the-processor">The processor</a></li>
+<li><a href="#measuring-your-own">Measuring your own</a></li>
+</ul>
+</nav>
+<h2 id="what-things-take">What things take</h2>
+<p><a href="examples/ch15_timing.s"><code>examples/ch15_timing.s</code></a> times ten things, with the picture off, with one of 256 colours, and with one of 32,768.</p>
+<figure class="guide-shot"><img src="images/timing.png" alt="Ten groups of three bars, the three nearly alike" loading="lazy"></figure>
+<p>In lines of a 640x480 display. There are 525 of them in a frame, 31.8 microseconds each:</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">256 by 256 pixels</th>
+<th scope="col">AAA Amiga</th>
+<th scope="col">Amiga 5000</th>
+<th scope="col"></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">A block, 8 bits</th>
+<td>74</td>
+<td>81</td>
+<td></td>
+</tr>
+<tr>
+<th scope="row">A copy, 8 bits</th>
+<td>148</td>
+<td>162</td>
+<td></td>
+</tr>
+<tr>
+<th scope="row">Through a mask, 8 bits</th>
+<td>297</td>
+<td>324</td>
+<td>three pictures read, and one written</td>
+</tr>
+<tr>
+<th scope="row">Two added, 8 bits</th>
+<td>222</td>
+<td>243</td>
+<td></td>
+</tr>
+<tr>
+<th scope="row">A copy, 16 bits</th>
+<td>288</td>
+<td>314</td>
+<td></td>
+</tr>
+<tr>
+<th scope="row"><strong>100 lines of 256 pixels</strong></th>
+<td>415</td>
+<td>550</td>
+<td></td>
+</tr>
+<tr>
+<th scope="row"><strong>65,536 bytes by the processor</strong></th>
+<td></td>
+<td></td>
+<td>sixteen <code>move.l</code>s, again and again</td>
+</tr>
+<tr>
+<th scope="row">Read from video RAM</th>
+<td>304</td>
+<td>240</td>
+<td></td>
+</tr>
+<tr>
+<th scope="row">Written to video RAM</th>
+<td>304</td>
+<td>239</td>
+<td></td>
+</tr>
+<tr>
+<th scope="row">Read from fast RAM</th>
+<td>173</td>
+<td>57</td>
+<td></td>
+</tr>
+<tr>
+<th scope="row">Written to fast RAM</th>
+<td>132</td>
+<td>48</td>
+<td></td>
+</tr>
+</tbody></table></div>
+<p>The blitter's the same chip in both. It's a little slower on the Amiga 5000, where the processor waits in a tighter loop: each time it asks whether the blitter's done, that takes the bus from it.</p>
+<p>What to take from it:</p>
+<ul><li><strong>The picture costs almost nothing.</strong> The three bars in each group differ by one or two in a hundred. That's what Linda's for.</li><li><strong>Let the blitter fill and copy.</strong> It copies a byte in half the time the 68030 takes to write one, and the processor's free meanwhile.</li><li><strong>Work in fast RAM</strong>, and touch video RAM once for each pixel.</li><li><strong>Lines are short of ideal.</strong> One pixel is a read and a write of a longword, whatever its size. Level ones are quicker, and a block one pixel high is much quicker.</li><li><strong>Without <code>BBRSTENX</code> the blitter takes twice as long.</strong> A block's 158 and not 74.</li></ul>
+<p>So in a frame of 640x480 in 256 colours, the AAA Amiga can fill about one and a half whole screens, or copy three quarters of one, or draw about a hundred shapes of 32 by 32 through masks. That's at 60 frames a second. At 50 on a television, there's a fifth more.</p>
+<h2 id="the-bus">The bus</h2>
+<p>One cycle is 4 clocks of 14.3 MHz and moves one longword. A burst is 7 clocks and moves four. So a burst is more than twice as good, and everything that can use one should.</p>
+<p>Who gets a cycle, from the top:</p>
+<ol class="steps"><li>The overlay, which can't wait</li><li>Refresh, one cycle in 224 clocks</li><li>Interrupts, disk and the eight sounds</li><li>Sprite 0, the picture's fetch, sprites 1 to 7</li><li>The copper, every second cycle (or all, with <code>COPPRI</code>)</li><li>The processor and the blitter, by <code>PROPRI</code> and <code>BLTPRI</code></li></ol>
+<p>The picture's fetch is one cycle for each piece of a line that's in one 2048-byte row of the RAM. The rest comes out of the RAM's side door while others use the bus. That's what video RAM is, and why it's called so.</p>
+<h2 id="the-processor">The processor</h2>
+<ul><li>The 68030 has 256 bytes of cache for code and the same for data. <strong>Keep the inner loop inside 256 bytes.</strong> It makes more difference than which instructions are in it.</li><li>It reads fast RAM in 5 clocks and writes it in 4. A write goes on by itself while the next instruction runs, if that doesn't need the bus.</li><li>A multiplication is about 28 clocks for a word, and 44 for a longword. Tables win if they fit in the cache.</li><li>The 68040 has 4K of each, and writes stay in it. The 68060 does two instructions at once.</li><li>The 68060 leaves <code>mulu.l</code> with a 64-bit result, <code>divu.l</code> of one, <code>movep</code> and some others to software, which takes many times as long. Don't use those in a loop.</li></ul>
+<p>These come from Motorola's manuals, and the emulation keeps to them closely enough to compare one routine with another. It isn't exact to a clock.</p>
+<h2 id="measuring-your-own">Measuring your own</h2>
+<p>Turn the border white when you start and black when you've finished:</p>
+<div class="code-block"><pre><code>	move.l	#$FFFFFF,COLORNW(a5)
+	bsr	Draw
+	move.l	#0,COLORNW(a5)</code></pre></div>
+<p>The white is what you used. Colours change at once, so it's exact. (Leave <code>BRDBLNK</code> out of <code>BPLCON3</code>, or the border's black whatever you do.)</p>
+<p>For numbers, <code>VHPOSRX</code> has the line in its upper half and the pixel in the lower. Read it before and after. Look at it seldom while you wait, for each look takes a cycle from what you're measuring.</p>
+<p>---</p>
+        <nav class="pager" aria-label="Back and next">
+<a class="pager-back" href="14-the-dsp.html"><span>Back</span>14. The DSP3210</a>
+<a class="pager-next" href="16-converting-aa-games-and-demos.html"><span>Next</span>16. Converting AA games and demos</a>
+        </nav>
+      </div>
+    </div>
+  </main>
+
+  <footer class="bottom">
+    <div class="wrap bottom-inner">
+      <p><img src="../images/icon.png" alt="" width="20" height="20"> The AAA Programming Manual is CC0: copy it, change it, use it for anything. Limoniter is free software under the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>.</p>
+      <p><a href="../index.html#name">Why is it called Limoniter?</a> · <a href="https://github.com/jolyonralph/limoniter">GitHub</a> · <a href="../features.html">Full feature list</a> · <a href="../formats.html">File formats</a> · <a href="../whats-new.html">What's new</a> · <a href="../compare.html">How it compares</a></p>
+    </div>
+  </footer>
+
+  <dialog class="lightbox" aria-label="Screenshot">
+    <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    <img alt="">
+  </dialog>
+</body>
+</html>

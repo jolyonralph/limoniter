@@ -21,6 +21,9 @@ pub(super) struct Active {
     pub swaps: u32,
 }
 
+/// The sizes of the drives Apple sold, which a new one is one of.
+const MAC_SIZES: [u32; 3] = [20, 40, 80];
+
 /// What the person is making: a hard disk for a machine.
 #[derive(Clone)]
 struct DiskForm {
@@ -32,15 +35,23 @@ struct DiskForm {
     formatted: bool,
     volume: String,
     label: String,
+    /// One the person has already, to be copied in, rather than a new one; and whether to ask for it now.
+    have: bool,
+    from: Option<PathBuf>,
+    choose: bool,
 }
 
 impl DiskForm {
     fn new(kind: &'static str) -> DiskForm {
-        DiskForm { kind, size: 3, pc: PcDisk::Dos331, rdb: true, formatted: true, volume: String::new(), label: String::new() }
+        DiskForm { kind, size: 3, pc: PcDisk::Dos331, rdb: true, formatted: true, volume: String::new(), label: String::new(), have: false, from: None, choose: false }
     }
 
     fn sizes(&self) -> &'static [u32] {
-        if self.kind == "pc" { &hard_disk::PC_SIZES } else { &hard_disk::AMIGA_SIZES }
+        match self.kind {
+            "pc" => &hard_disk::PC_SIZES,
+            "mac" => &MAC_SIZES,
+            _ => &hard_disk::AMIGA_SIZES,
+        }
     }
 
     fn megabytes(&self) -> u32 {
@@ -57,6 +68,13 @@ impl DiskForm {
     fn make(&self, path: &Path) -> Result<(), String> {
         if self.kind == "pc" {
             hard_disk::make_pc(path, self.megabytes(), self.pc, &self.label)
+        } else if self.kind == "mac" {
+            let blocks = crate::mac_machine::hard_disk::SIZES[self.size.min(MAC_SIZES.len() - 1)];
+            if self.formatted {
+                crate::mac_drive::make(path, blocks, if self.volume.trim().is_empty() { "Hard Disk" } else { &self.volume })
+            } else {
+                hard_disk::make_blank(path, u64::from(blocks) * 512)
+            }
         } else if self.rdb && self.formatted && self.megabytes() <= hard_disk::MOST_FORMATTED_AMIGA {
             hard_disk::make_formatted_hdf(path, self.megabytes(), &self.label, if self.volume.trim().is_empty() { "Work" } else { &self.volume })
         } else {
@@ -66,6 +84,21 @@ impl DiskForm {
 
     /// The box's controls for it.
     fn show(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.radio_value(&mut self.have, false, crate::i18n::tr("A new one"));
+            if ui.radio_value(&mut self.have, true, crate::i18n::tr("One I have")).on_hover_text(crate::i18n::tr("A hard disk image from an emulator or a real disk")).clicked() && self.from.is_none() {
+                self.choose = true;
+            }
+        });
+        if self.have {
+            ui.horizontal(|ui| {
+                let name = self.from.as_ref().and_then(|p| p.file_name()).map_or_else(|| crate::i18n::tr("none").to_string(), |n| n.to_string_lossy().into_owned());
+                ui.label(name);
+                self.choose |= ui.button(crate::i18n::tr("Choose\u{2026}")).clicked();
+            });
+            ui.add(egui::Label::new(RichText::new(crate::i18n::tr("It's copied into the machine's own folder, and the machine writes to the copy. Yours stays as it is.")).color(theme::text_faint()).size(12.0)).wrap());
+            return;
+        }
         ui.horizontal(|ui| {
             ui.label(crate::i18n::tr("Size"));
             let shown = if self.megabytes() >= 1024 { crate::i18n::tf!("{} GB", self.megabytes() / 1024) } else { crate::i18n::tf!("{} MB", self.megabytes()) };
@@ -95,6 +128,16 @@ impl DiskForm {
                     ui.add(egui::TextEdit::singleline(&mut self.label).desired_width(120.0).char_limit(11));
                 });
             }
+        } else if self.kind == "mac" {
+            ui.horizontal(|ui| {
+                ui.checkbox(&mut self.formatted, crate::i18n::tr("Already formatted")).on_hover_text(crate::i18n::tr("It has Limoniter's own driver and an empty HFS volume, so it's on the Mac's desktop from the start. Without it the disk is blank, for Apple HD SC Setup to initialize."));
+                if self.formatted {
+                    ui.label(crate::i18n::tr("Volume name"));
+                    ui.add(egui::TextEdit::singleline(&mut self.volume).desired_width(120.0).hint_text("Hard Disk").char_limit(27));
+                }
+            });
+            let words = if self.formatted { crate::i18n::tr("Start the Mac from your own System disk, and install the System on the hard disk or drag a System Folder to it: from then on it starts by itself.") } else { crate::i18n::tr("It comes blank. Start the Mac from a System disk with Apple HD SC Setup on it, initialize the hard disk with that, then copy a System Folder to it: from then on it starts by itself.") };
+            ui.add(egui::Label::new(RichText::new(words).color(theme::text_faint()).size(12.0)).wrap());
         } else {
             ui.checkbox(&mut self.rdb, crate::i18n::tr("With a partition table (RDB)")).on_hover_text(crate::i18n::tr("The Amiga's own partition table, with one partition for it to format. Without it the file is plain and empty, for HDToolBox or the emulator to set up."));
             if self.rdb {
@@ -133,6 +176,16 @@ pub(super) struct Manager {
     selected: Option<String>,
     form: Form,
     note: String,
+    /// A person's own disk to be copied in, just asked for.
+    take: Option<DiskTaking>,
+}
+
+/// A hard disk being copied into a machine's folder. The machine's lock is held, so it isn't started or changed.
+struct DiskTaking {
+    machine: String,
+    file: String,
+    copy: crate::disk_take::Taking,
+    lock: Lock,
 }
 
 impl Manager {
@@ -161,6 +214,7 @@ pub(super) struct Asking {
 pub(super) struct State {
     manager: Option<Box<Manager>>,
     asking: Option<Box<Asking>>,
+    taking: Vec<DiskTaking>,
 }
 
 /// What a run on a machine that could be saved is to do.
@@ -183,7 +237,8 @@ impl Limoniter {
             return Decision::Fresh;
         };
         // Only what a machine's disks can hold is a program for a saved machine.
-        if !matches!(run.format, crate::running::Format::Com | crate::running::Format::Img | crate::running::Format::Adf | crate::running::Format::Hunk) {
+        let mac_floppy = machine == Machine::Mac && crate::mac_machine::Floppy::new(&run.bytes).is_some();
+        if !mac_floppy && !matches!(run.format, crate::running::Format::Com | crate::running::Format::Img | crate::running::Format::Adf | crate::running::Format::Hunk) {
             return Decision::Fresh;
         }
         let saved = store.of_kind(kind);
@@ -214,7 +269,8 @@ impl Limoniter {
         }
     }
 
-    /// For a screenshot: the box, with `new` for the form that makes a machine, or the name of a machine to show.
+    /// For a screenshot: the box, with `new` for the form that makes a machine, `amiga N` for the N-th model of Amiga, `have KIND FILE` for one with
+    /// a disk the person has (`-` for a new one), or the name of a machine to show.
     pub(super) fn machines_screenshot_step(&mut self, value: &str) {
         if value == "tests" {
             return self.open_pc_tests();
@@ -222,6 +278,19 @@ impl Limoniter {
         self.open_machines();
         if value == "new" {
             self.open_new_machine();
+        } else if let Some((kind, path)) = value.strip_prefix("have ").and_then(|rest| rest.split_once(' ')) {
+            self.open_new_machine();
+            if let Some(Manager { form: Form::New { kind: at, settings, disk_form, .. }, .. }) = self.running.machines.manager.as_deref_mut() {
+                let kind = machine_store::known_kind(kind);
+                let from = (path != "-").then(|| PathBuf::from(path));
+                *at = machine_store::KINDS.iter().position(|(k, _)| *k == kind).unwrap_or(0);
+                (*settings, *disk_form) = (MachineSettings::fresh(kind), DiskForm { have: from.is_some(), from, ..DiskForm::new(kind) });
+            }
+        } else if let Some(n) = value.strip_prefix("amiga ").and_then(|n| n.parse().ok()) {
+            self.open_new_machine();
+            if let Some(Manager { form: Form::New { kind, settings, disk_form, .. }, .. }) = self.running.machines.manager.as_deref_mut() {
+                (*kind, *settings, *disk_form) = (1, MachineSettings::Amiga { model: n, accelerator: None }, DiskForm::new("amiga"));
+            }
         } else if let Some(m) = self.running.machines.manager.as_mut() {
             m.selected = Some(value.to_string()).filter(|v| m.machines.iter().any(|x| &x.name == v));
         }
@@ -232,7 +301,7 @@ impl Limoniter {
         let Some(store) = Store::standard() else {
             return self.message("Machines", crate::i18n::tr("There's nowhere to keep machines: Limoniter's settings folder couldn't be found.").into());
         };
-        let mut manager = Manager { machines: Vec::new(), selected: None, form: Form::None, note: String::new() };
+        let mut manager = Manager { machines: Vec::new(), selected: None, form: Form::None, note: String::new(), take: None };
         manager.reload(&store);
         self.running.machines.manager = Some(Box::new(manager));
     }
@@ -240,11 +309,16 @@ impl Limoniter {
     /// Keeps the locks of the machines running, and draws the boxes.
     pub(super) fn machine_dialogs(&mut self, ctx: &Context) {
         for session in &mut self.running.sessions {
-            if let super::run_host::SessionKind::Retro { machine, .. } = &mut session.kind {
-                machine.keep_lock();
+            match &mut session.kind {
+                super::run_host::SessionKind::Retro { machine, .. } => machine.keep_lock(),
+                super::run_host::SessionKind::Amiga { machine, .. } => machine.keep_lock(),
+                super::run_host::SessionKind::Mac { machine, .. } => machine.keep_lock(),
+                _ => {}
             }
         }
+        self.finish_taking_disks(ctx);
         self.machine_question(ctx);
+        self.hard_disk_question(ctx);
         self.machine_manager(ctx);
     }
 
@@ -261,6 +335,7 @@ impl Limoniter {
                         Choice::Saved(name) => name.clone(),
                         _ => crate::i18n::tr("A fresh system, with no hard disk, that keeps nothing").to_string(),
                     };
+                    let words = if ask.machine == Machine::Mac && matches!(choice, Choice::Fresh) { crate::i18n::tr("The Macintosh that isn't saved, as it was last set up").to_string() } else { words };
                     ui.radio_value(&mut ask.picked, i, words);
                 }
                 ui.add_space(4.0);
@@ -290,7 +365,7 @@ impl Limoniter {
                 _ => None,
             };
             let name = ask.run.name.clone();
-            let started = if ask.built_in_pc { self.run_pc_with(ask.run, saved.map(|b| *b)) } else { self.run_in_window_with(ask.machine, ask.run, saved.map(|b| *b)) };
+            let started = if ask.machine == Machine::Mac { self.run_mac_with(ask.run, saved.map(|b| *b)) } else if ask.built_in_pc { self.run_pc_with(ask.run, saved.map(|b| *b)) } else { self.run_in_window_with(ask.machine, ask.run, saved.map(|b| *b)) };
             match started {
                 Ok(()) => self.running.note = Some((crate::i18n::tf!("Running {name} on {}", ask.machine.name()), std::time::Instant::now())),
                 Err(problem) => self.message("Run on machine", problem),
@@ -300,9 +375,44 @@ impl Limoniter {
         }
     }
 
+    /// Lists the disks that have been copied in on their machines, whether or not the box is still open.
+    fn finish_taking_disks(&mut self, ctx: &Context) {
+        if self.running.machines.taking.is_empty() {
+            return;
+        }
+        let Some(store) = Store::standard() else { return };
+        let mut said = None;
+        self.running.machines.taking.retain_mut(|taking| {
+            taking.lock.keep();
+            let Some(outcome) = taking.copy.poll() else { return true };
+            let listed = outcome.and_then(|()| {
+                let mut saved = store.get(&taking.machine)?;
+                saved.disks.push(taking.file.clone());
+                saved.save()
+            });
+            said = Some(listed.err().unwrap_or_else(|| crate::i18n::tf!("{} has the hard disk now.", taking.machine)));
+            false
+        });
+        ctx.request_repaint_after(std::time::Duration::from_millis(200));
+        if let Some(words) = said {
+            match self.running.machines.manager.as_mut() {
+                Some(m) => {
+                    m.note = words;
+                    m.reload(&store);
+                }
+                None => self.running.note = Some((words, std::time::Instant::now())),
+            }
+        }
+    }
+
     fn machine_manager(&mut self, ctx: &Context) {
         let Some(mut m) = self.running.machines.manager.take() else { return };
         let Some(store) = Store::standard() else { return };
+        let taking: Vec<(String, String)> = self.running.machines.taking.iter().map(|taking| {
+            let (so_far, all) = taking.copy.progress();
+            (taking.machine.clone(), crate::i18n::tf!("Copying its hard disk: {} of {} MB", so_far >> 20, all >> 20))
+        }).collect();
+        let being_copied = |name: &str| taking.iter().find(|(machine, _)| machine == name).map(|(_, words)| words.as_str());
         let mut close = ctx.input(|i| i.key_pressed(Key::Escape)) && matches!(m.form, Form::None);
         let mut open_disk: Option<PathBuf> = None;
         let mut action: Option<Act> = None;
@@ -321,7 +431,7 @@ impl Limoniter {
                             }
                             for machine in &m.machines {
                                 let running = machine_store::lock_is_held(&machine.folder);
-                                let label = if running { crate::i18n::tf!("{} (running)", machine.name) } else { machine.name.clone() };
+                                let label = if running && being_copied(&machine.name).is_none() { crate::i18n::tf!("{} (running)", machine.name) } else { machine.name.clone() };
                                 if ui.selectable_label(m.selected.as_deref() == Some(machine.name.as_str()), label).clicked() {
                                     m.selected = Some(machine.name.clone());
                                     m.form = Form::None;
@@ -348,7 +458,7 @@ impl Limoniter {
                                     egui::ComboBox::from_id_salt("machine-kind").selected_text(machine_store::kind_name(machine_store::KINDS[*kind].0)).show_ui(ui, |ui| {
                                         for (i, (k, _)) in machine_store::KINDS.iter().enumerate() {
                                             if ui.selectable_value(kind, i, machine_store::kind_name(k)).clicked() {
-                                                *disk_form = DiskForm::new(if *k == "pc" { "pc" } else { "amiga" });
+                                                *disk_form = DiskForm::new(k);
                                                 *settings = MachineSettings::fresh(k);
                                             }
                                         }
@@ -359,12 +469,16 @@ impl Limoniter {
                                     ui.label(crate::i18n::tr("Note"));
                                     ui.add(egui::TextEdit::singleline(description).desired_width(300.0).hint_text(crate::i18n::tr("What it's for (optional)")));
                                 });
-                                ui.checkbox(disk, crate::i18n::tr("With a hard disk"));
-                                if *disk {
+                                let can = settings.has_hard_disks();
+                                if can {
+                                    ui.checkbox(disk, crate::i18n::tr("With a hard disk"));
+                                }
+                                if can && *disk {
                                     ui.indent("new-disk", |ui| disk_form.show(ui));
                                 }
                                 ui.horizontal(|ui| {
-                                    if ui.button(crate::i18n::tr("Make it")).clicked() {
+                                    let ready = !can || !*disk || !disk_form.have || disk_form.from.is_some();
+                                    if ui.add_enabled(ready, Button::new(crate::i18n::tr("Make it"))).clicked() {
                                         action = Some(Act::Make);
                                     }
                                     if ui.button(crate::i18n::tr("Cancel")).clicked() {
@@ -373,10 +487,11 @@ impl Limoniter {
                                 });
                             }
                             Form::Disk(form) => {
-                                ui.label(RichText::new(crate::i18n::tr("A new hard disk")).strong());
+                                ui.label(RichText::new(crate::i18n::tr("Another hard disk")).strong());
                                 form.show(ui);
                                 ui.horizontal(|ui| {
-                                    if ui.button(crate::i18n::tr("Make it")).clicked() {
+                                    let ready = !form.have || form.from.is_some();
+                                    if ui.add_enabled(ready, Button::new(if form.have { crate::i18n::tr("Copy it in") } else { crate::i18n::tr("Make it") })).clicked() {
                                         action = Some(Act::MakeDisk);
                                     }
                                     if ui.button(crate::i18n::tr("Cancel")).clicked() {
@@ -435,7 +550,12 @@ impl Limoniter {
                                     for (key, value) in &saved.settings {
                                         ui.label(RichText::new(format!("{key}: {value}")).color(theme::text_dim()).size(12.0));
                                     }
-                                    if running {
+                                    if let Some(words) = being_copied(&saved.name) {
+                                        ui.horizontal(|ui| {
+                                            ui.spinner();
+                                            ui.label(words);
+                                        });
+                                    } else if running {
                                         ui.label(RichText::new(crate::i18n::tr("It's running in a window: switch it off to change it.")).color(theme::text()).size(12.5));
                                     }
                                     ui.add_space(4.0);
@@ -444,7 +564,11 @@ impl Limoniter {
                                         let path = saved.folder.join(disk);
                                         let size = std::fs::metadata(&path).map_or_else(|_| crate::i18n::tr("missing").to_string(), |md| crate::i18n::tf!("{} MB", md.len() / (1024 * 1024)));
                                         ui.horizontal(|ui| {
-                                            ui.label(format!("{}: {disk} ({size})", if saved.kind == "pc" { ["C:", "D:"][i.min(1)].to_string() } else { format!("DH{i}") }));
+                                            ui.label(format!("{}: {disk} ({size})", match saved.kind.as_str() {
+                                                "pc" => ["C:", "D:"][i.min(1)].to_string(),
+                                                "mac" => format!("SCSI {i}"),
+                                                _ => format!("DH{i}"),
+                                            }));
                                             if ui.add_enabled(!running && path.is_file(), Button::new(crate::i18n::tr("Open")).small()).on_hover_text(crate::i18n::tr("Opens the disk as any image, to copy files in and out while the machine is off")).clicked() {
                                                 open_disk = Some(path.clone());
                                             }
@@ -455,10 +579,10 @@ impl Limoniter {
                                     }
                                     ui.add_space(4.0);
                                     ui.horizontal_wrapped(|ui| {
-                                        if ui.add_enabled(!running, Button::new(crate::i18n::tr("Settings\u{2026}"))).on_hover_text(crate::i18n::tr("Its model, and a PC's memory, display and sound cards")).clicked() {
+                                        if ui.add_enabled(!running, Button::new(crate::i18n::tr("Settings\u{2026}"))).on_hover_text(crate::i18n::tr("Its model, and its memory, display and sound cards where it has them")).clicked() {
                                             action = Some(Act::AskSettings);
                                         }
-                                        if ui.add_enabled(!running && saved.disks.len() < machine_store::MOST_DISKS, Button::new(crate::i18n::tr("Add a hard disk\u{2026}"))).clicked() {
+                                        if ui.add_enabled(!running && saved.disks.len() < machine_store::MOST_DISKS && MachineSettings::of(saved).has_hard_disks(), Button::new(crate::i18n::tr("Add a hard disk\u{2026}"))).clicked() {
                                             action = Some(Act::AddDisk);
                                         }
                                         if ui.add_enabled(!running, Button::new(crate::i18n::tr("Copy\u{2026}"))).on_hover_text(crate::i18n::tr("Makes another machine with the same disks, which also keeps this one as it is now")).clicked() {
@@ -495,9 +619,29 @@ impl Limoniter {
                 close |= ui.button(crate::i18n::tr("Close")).clicked();
             }
         });
+        if let Form::New { disk_form: form, .. } | Form::Disk(form) = &mut m.form
+            && std::mem::take(&mut form.choose)
+        {
+            let picker = crate::sys_dialogs::file_dialog().set_title(crate::i18n::tr("A hard disk image"));
+            let picker = match form.kind {
+                "pc" => picker.add_filter(crate::i18n::tr("PC hard disk"), &["img", "ima", "hdd", "raw", "bin", "vhd"]),
+                "mac" => picker.add_filter(crate::i18n::tr("Macintosh hard disk"), &["img", "hda", "dsk", "image", "raw"]),
+                _ => picker.add_filter(crate::i18n::tr("Amiga hard disk"), &["hdf", "img", "raw"]),
+            };
+            if let Some(path) = picker.add_filter(crate::i18n::tr("All files"), &["*"]).pick_file() {
+                match crate::disk_take::suits(form.kind, &path) {
+                    Ok(()) => {
+                        form.from = Some(path);
+                        m.note.clear();
+                    }
+                    Err(why) => m.note = why,
+                }
+            }
+        }
         if let Some(act) = action {
             m.note = apply(&store, &mut m, act).err().unwrap_or_default();
             m.reload(&store);
+            self.running.machines.taking.extend(m.take.take());
         }
         if !close {
             self.running.machines.manager = Some(m);
@@ -592,6 +736,7 @@ fn apply(store: &Store, m: &mut Manager, act: Act) -> Result<(), String> {
         Act::Cancel => m.form = Form::None,
         Act::Make => {
             let Form::New { name, kind, description, settings, disk, disk_form } = std::mem::replace(&mut m.form, Form::None) else { return Ok(()) };
+            let disk = disk && settings.has_hard_disks();
             let kind_key = machine_store::KINDS[kind].0;
             let mut saved = match store.create(&name, kind_key, Vec::new()) {
                 Ok(saved) => saved,
@@ -602,7 +747,12 @@ fn apply(store: &Store, m: &mut Manager, act: Act) -> Result<(), String> {
             };
             saved.description = description;
             settings.write(&mut saved);
-            if disk && let Err(problem) = add_disk(&mut saved, &disk_form) {
+            let added = match disk_form.from.as_ref().filter(|_| disk && disk_form.have) {
+                Some(from) => saved.save().and_then(|()| take_disk(&saved, from)).map(|taking| m.take = Some(taking)),
+                None if disk => add_disk(&mut saved, &disk_form),
+                None => Ok(()),
+            };
+            if let Err(problem) = added {
                 let _ = store.delete(&saved.name);
                 m.form = Form::New { name, kind, description: saved.description.clone(), settings, disk, disk_form };
                 return Err(problem);
@@ -612,13 +762,23 @@ fn apply(store: &Store, m: &mut Manager, act: Act) -> Result<(), String> {
         }
         Act::AddDisk => {
             let saved = store.get(&need()?)?;
-            m.form = Form::Disk(DiskForm::new(if saved.kind == "pc" { "pc" } else { "amiga" }));
+            m.form = Form::Disk(DiskForm::new(machine_store::known_kind(&saved.kind)));
         }
         Act::MakeDisk => {
             let Form::Disk(form) = std::mem::replace(&mut m.form, Form::None) else { return Ok(()) };
             let mut saved = store.get(&need()?)?;
             if machine_store::lock_is_held(&saved.folder) {
                 return Err(crate::i18n::tf!("{} is running in a window: switch it off first.", saved.name));
+            }
+            if let Some(from) = form.from.as_ref().filter(|_| form.have) {
+                match take_disk(&saved, from) {
+                    Ok(taking) => m.take = Some(taking),
+                    Err(problem) => {
+                        m.form = Form::Disk(form);
+                        return Err(problem);
+                    }
+                }
+                return Ok(());
             }
             if let Err(problem) = add_disk(&mut saved, &form) {
                 m.form = Form::Disk(form);
@@ -668,16 +828,31 @@ fn apply(store: &Store, m: &mut Manager, act: Act) -> Result<(), String> {
 
 /// Makes a hard disk in a machine's folder and puts it in its description (which the caller saves).
 fn add_disk(saved: &mut Saved, form: &DiskForm) -> Result<(), String> {
+    let file = free_disk_name(saved)?;
+    form.make(&saved.folder.join(&file))?;
+    saved.disks.push(file);
+    Ok(())
+}
+
+/// Starts copying a person's own disk into a machine's folder. It's put in its description once it's all there.
+fn take_disk(saved: &Saved, from: &Path) -> Result<DiskTaking, String> {
+    let kind = machine_store::known_kind(&saved.kind);
+    crate::disk_take::suits(kind, from)?;
+    let before = crate::disk_take::before(kind, from)?;
+    let file = free_disk_name(saved)?;
+    let lock = Lock::acquire(saved)?;
+    let copy = crate::disk_take::Taking::start_after(before, from.to_path_buf(), saved.folder.join(&file));
+    Ok(DiskTaking { machine: saved.name.clone(), file, copy, lock })
+}
+
+/// The name a machine's next hard disk has in its folder, which is made if it isn't there.
+fn free_disk_name(saved: &Saved) -> Result<String, String> {
     if saved.disks.len() >= machine_store::MOST_DISKS {
         return Err(crate::i18n::tf!("A machine has at most {} hard disks.", machine_store::MOST_DISKS));
     }
     std::fs::create_dir_all(&saved.folder).map_err(|e| crate::i18n::tf!("{} couldn't be made: {e}", saved.folder.display()))?;
-    let ending = if saved.kind == "pc" { "img" } else { "hdf" };
-    let stem = if saved.kind == "pc" { "hd" } else { "dh" };
-    let file = (0..machine_store::MOST_DISKS).map(|n| format!("{stem}{n}.{ending}")).find(|f| !saved.disks.contains(f) && !saved.folder.join(f).exists()).ok_or_else(|| crate::i18n::tr("A disk's file name is taken already.").to_string())?;
-    form.make(&saved.folder.join(&file))?;
-    saved.disks.push(file);
-    Ok(())
+    let (stem, ending) = if saved.kind == "amiga" { ("dh", "hdf") } else { ("hd", "img") };
+    (0..machine_store::MOST_DISKS).map(|n| format!("{stem}{n}.{ending}")).find(|f| !saved.disks.contains(f) && !saved.folder.join(f).exists()).ok_or_else(|| crate::i18n::tr("A disk's file name is taken already.").to_string())
 }
 
 #[cfg(test)]
@@ -689,7 +864,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("limoniter-mhost-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let store = Store::at(dir.join("machines"));
-        let mut m = Manager { machines: Vec::new(), selected: None, form: Form::None, note: String::new() };
+        let mut m = Manager { machines: Vec::new(), selected: None, form: Form::None, note: String::new(), take: None };
         let mut disk = DiskForm::new("pc");
         disk.size = 1;
         disk.settle();
@@ -756,7 +931,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("limoniter-mhost2-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let store = Store::at(dir.join("machines"));
-        let mut m = Manager { machines: Vec::new(), selected: None, form: Form::None, note: String::new() };
+        let mut m = Manager { machines: Vec::new(), selected: None, form: Form::None, note: String::new(), take: None };
         let mut disk = DiskForm::new("amiga");
         disk.size = 0;
         m.form = Form::New { name: "A1200".into(), kind: 1, description: String::new(), settings: MachineSettings::fresh("amiga"), disk: true, disk_form: disk };
@@ -765,6 +940,43 @@ mod tests {
         assert_eq!(made.setting("model"), Some("A1200"));
         assert_eq!(made.disks, ["dh0.hdf"]);
         assert_eq!(&std::fs::read(made.folder.join("dh0.hdf")).unwrap()[..4], b"RDSK");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_disk_the_person_has_is_copied_in_and_theirs_left_alone() {
+        let dir = std::env::temp_dir().join(format!("limoniter-mhost4-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (amiga, pc) = (dir.join("Mine.hdf"), dir.join("Dos.img"));
+        hard_disk::make_hdf(&amiga, 1, true, "DH0").unwrap();
+        hard_disk::make_pc(&pc, 5, PcDisk::Dos2, "").unwrap();
+        let store = Store::at(dir.join("machines"));
+        let mut m = Manager { machines: Vec::new(), selected: None, form: Form::None, note: String::new(), take: None };
+        let mac = dir.join("Mac.hda");
+        let mut image = vec![0; 1 << 20];
+        image[..2].copy_from_slice(b"ER");
+        image[512..514].copy_from_slice(b"PM");
+        std::fs::write(&mac, image).unwrap();
+        for (n, (kind, mine, other, name)) in [("pc", &pc, &amiga, "hd0.img"), ("amiga", &amiga, &pc, "dh0.hdf"), ("mac", &mac, &pc, "hd0.img")].into_iter().enumerate() {
+            let form = |from: &PathBuf| Form::New { name: kind.into(), kind: n, description: String::new(), settings: MachineSettings::fresh(kind), disk: true, disk_form: DiskForm { have: true, from: Some(from.clone()), ..DiskForm::new(machine_store::known_kind(kind)) } };
+            m.form = form(other);
+            assert!(apply(&store, &mut m, Act::Make).is_err(), "it's the other machine's");
+            assert!(store.get(kind).is_err() && matches!(m.form, Form::New { .. }));
+            m.form = form(mine);
+            apply(&store, &mut m, Act::Make).unwrap();
+            let taking = m.take.take().unwrap();
+            assert!(machine_store::lock_is_held(&store.get(kind).unwrap().folder), "it can't be started yet");
+            let outcome = loop {
+                if let Some(outcome) = taking.copy.poll() {
+                    break outcome;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            };
+            outcome.unwrap();
+            assert_eq!(taking.file, name);
+            assert!(std::fs::read(store.get(kind).unwrap().folder.join(name)).unwrap() == std::fs::read(mine).unwrap());
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

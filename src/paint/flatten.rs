@@ -150,6 +150,7 @@ impl Flat {
 pub fn flatten(page: &Page) -> Flat {
     let mut flat = composite_all(page);
     ham_show(page, &mut flat, page.rect());
+    levels_show(page, &mut flat, page.rect());
     flat
 }
 
@@ -175,7 +176,7 @@ fn ham_show(page: &Page, flat: &mut Flat, rect: Rect) {
     }
     let w = page.width;
     let (a, b) = (r.y0 as usize * w, r.y1 as usize * w);
-    let mut seen = if ham.values_mode { super::ham_encode::decode(&flat.index[a..b], w, &page.palette.colours, ham.bits) } else { super::ham_encode::decode(&ham.values[a..b], w, &page.palette.colours, ham.bits) };
+    let mut seen = if ham.values_mode { super::ham_encode::decode(&super::page::wide(&flat.index[a..b]), w, &page.palette.colours, ham.bits) } else { super::ham_encode::decode(&ham.values[a..b], w, &page.palette.colours, ham.bits) };
     // What an open stroke has painted lies over the picture in its own colours, until the stroke ends and the values
     // are worked out.
     if !ham.values_mode
@@ -190,6 +191,23 @@ fn ham_show(page: &Page, flat: &mut Flat, rect: Rect) {
     }
     flat.rgb[a..b].copy_from_slice(&seen);
     // A HAM picture can have see-through places too (a New picture that starts clear): the layers' coverage stands.
+}
+
+/// For a picture of colours with five bits of each (AAA's 16-bit pixels), the nearest the machine has: the layers keep
+/// the colours as they were painted.
+fn levels_show(page: &Page, flat: &mut Flat, rect: Rect) {
+    let r = rect.intersect(page.rect());
+    if page.format.kind != super::format::Kind::TrueColour || page.format.depth != 5 || r.is_empty() {
+        return;
+    }
+    for y in r.y0 as usize..r.y1 as usize {
+        for c in &mut flat.rgb[y * page.width + r.x0 as usize..y * page.width + r.x1 as usize] {
+            *c = c.map(|v| {
+                let five = ((u16::from(v) * 31 + 127) / 255) as u8;
+                five << 3 | five >> 2
+            });
+        }
+    }
 }
 
 /// For a CGA composite picture, the colours of the groups of four pixels as the monitor shows them.
@@ -213,6 +231,7 @@ pub fn flatten_rect(page: &Page, flat: &mut Flat, rect: Rect) {
     let rect = display_rect(page, rect);
     flatten_with(page, flat, rect, if page.is_indexed() { page.plane_view } else { PlaneView::default() });
     ham_show(page, flat, rect);
+    levels_show(page, flat, rect);
     composite_show(page, flat, rect);
     if let (true, Some(rule), true) = (page.attrs_only, page.format.cells, page.is_indexed()) {
         // Each cell as its PAPER with its INK inset: worked out for the whole cells in the rectangle. Only what's shown

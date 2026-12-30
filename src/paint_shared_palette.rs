@@ -240,6 +240,8 @@ pub(super) enum Words {
     Amiga12,
     /// Two words a colour: the high nibbles, then the low nibbles (AGA).
     Amiga24,
+    /// `$00RRGGBB`, a longword each (AAA's own colour table).
+    AmigaLong,
     /// `$0RGB` of three bits each (the Atari ST).
     AtariSt,
     /// Red, green and blue bytes.
@@ -250,6 +252,7 @@ impl Words {
     pub(super) fn of(f: &Format) -> Words {
         match f.group {
             "Amiga AGA" => Words::Amiga24,
+            "Amiga AAA" => Words::AmigaLong,
             "Amiga OCS/ECS" => Words::Amiga12,
             "Atari ST" if f.depth <= 3 => Words::AtariSt,
             _ => Words::Bytes,
@@ -277,6 +280,12 @@ pub(super) fn source(label: &str, colours: &[Rgb], words: Words) -> String {
             let all: Vec<String> = colours.iter().flat_map(|&c| value(c)).map(|w| format!("${w:04x}")).collect();
             for line in all.chunks(8) {
                 let _ = writeln!(out, "        dc.w    {}", line.join(","));
+            }
+        }
+        Words::AmigaLong => {
+            for line in colours.chunks(4) {
+                let v: Vec<String> = line.iter().map(|c| format!("$00{:02x}{:02x}{:02x}", c[0], c[1], c[2])).collect();
+                let _ = writeln!(out, "        dc.l    {}", v.join(","));
             }
         }
         Words::Bytes => {

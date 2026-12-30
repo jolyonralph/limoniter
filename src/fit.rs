@@ -396,6 +396,18 @@ pub fn popup_above<R>(button: &Response, add: impl FnOnce(&mut Ui) -> R) -> Opti
         .show(|ui| menu_body(ui, add))
 }
 
+/// A panel dropping from `button`, which a click on it opens and shuts, and which stays while things in it are used.
+/// `shown` has it open whether it's been clicked or not.
+pub fn popup_panel<R>(button: &Response, shown: bool, add: impl FnOnce(&mut Ui) -> R) -> Option<InnerResponse<R>> {
+    note_anchor(button);
+    let mut popup = egui::Popup::from_toggle_button_response(button).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+    if shown {
+        popup = popup.open(true);
+    }
+    #[allow(clippy::disallowed_methods, reason = "this is the one place a panel below its button is shown")]
+    popup.show(|ui| menu_body(ui, add))
+}
+
 fn popup_menu_as<R>(button: &Response, kept_open: bool, add: impl FnOnce(&mut Ui) -> R) -> Option<InnerResponse<R>> {
     note_anchor(button);
     let closing = if kept_open { egui::PopupCloseBehavior::CloseOnClickOutside } else { egui::PopupCloseBehavior::CloseOnClick };

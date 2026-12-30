@@ -719,6 +719,37 @@ impl Editor {
         }
     }
 
+    /// How the tracks are on an AAA Amiga's channels.
+    pub fn set_aaa(&mut self, setup: &super::aaa::Setup) {
+        let before = self.module.head();
+        if before.aaa.as_ref().is_some_and(|have| have != setup) {
+            let after = Head { aaa: Some(setup.clone()), ..before.clone() };
+            self.commit(Part::Head(before), Part::Head(after));
+        }
+    }
+
+    /// How many of a sample a second are played for the middle note.
+    pub fn set_sample_rate(&mut self, sample: usize, rate: u32) {
+        let chosen = std::mem::replace(&mut self.sample, sample);
+        self.change_sample(|m, n| {
+            if let Some(slot) = m.slot_mut(n).filter(|slot| slot.rate() != rate) {
+                slot.set_rate(rate);
+            }
+        });
+        self.sample = chosen;
+    }
+
+    /// The steps an instrument goes through as a note plays, in a song for the AAA Amiga.
+    pub fn set_program(&mut self, instrument: usize, program: &[super::program::Do]) {
+        let chosen = std::mem::replace(&mut self.sample, instrument);
+        self.change_sample(|m, n| {
+            if let Some(instrument) = n.checked_sub(1).and_then(|n| m.instruments.get_mut(n)) {
+                instrument.program = program.to_vec();
+            }
+        });
+        self.sample = chosen;
+    }
+
     pub fn set_tempo(&mut self, tempo: i32) {
         if self.module.target.is_amiga() {
             return;
@@ -752,7 +783,7 @@ impl Module {
         Module {
             patterns: Vec::new(),
             slots: self.slots.iter().map(|s| Slot { data: Vec::new(), ..s.clone() }).collect(),
-            instruments: self.instruments.iter().map(|i| Instr { header: i.header.clone(), samples: i.samples.iter().map(|s| Slot { data: Vec::new(), ..s.clone() }).collect() }).collect(),
+            instruments: self.instruments.iter().map(|i| Instr { header: i.header.clone(), program: i.program.clone(), samples: i.samples.iter().map(|s| Slot { data: Vec::new(), ..s.clone() }).collect() }).collect(),
             trailer: Vec::new(),
             ..self.clone_shell()
         }
@@ -764,7 +795,7 @@ impl Module {
     }
 
     fn clone_shell(&self) -> Module {
-        Module { target: self.target, title: self.title.clone(), tracker: self.tracker.clone(), tag: self.tag, order: self.order.clone(), length: self.length, restart: self.restart, patterns: Vec::new(), slots: Vec::new(), instruments: Vec::new(), speed: self.speed, tempo: self.tempo, flags: self.flags, version: self.version, trailer: Vec::new() }
+        Module { target: self.target, title: self.title.clone(), tracker: self.tracker.clone(), tag: self.tag, aaa: self.aaa.clone(), order: self.order.clone(), length: self.length, restart: self.restart, patterns: Vec::new(), slots: Vec::new(), instruments: Vec::new(), speed: self.speed, tempo: self.tempo, flags: self.flags, version: self.version, trailer: Vec::new() }
     }
 
     fn sample_part_of(&self, n: usize) -> Option<Part> {

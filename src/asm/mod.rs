@@ -6,6 +6,7 @@
 pub mod beeb;
 pub mod c64_syntax;
 pub mod device;
+pub mod dsp3210;
 pub mod expr;
 mod float;
 pub mod hunk;
@@ -73,6 +74,10 @@ pub trait Isa {
     /// A line written in the way this processor's own assemblers write it, rewritten into a form Limoniter's
     /// assembler takes (RGBDS's DEF X EQU 1 as X EQU 1); None to take it as it is.
     fn translate(&self, _line: &str) -> Option<String> {
+        None
+    }
+    /// The whole program, for a processor whose source is nothing like the others', which has an assembler all its own.
+    fn whole(&self, _path: &Path, _text: &str, _read: &dyn Fn(&Path) -> Result<Vec<u8>, String>, _base: i64) -> Option<Assembly> {
         None
     }
 }
@@ -158,6 +163,8 @@ pub struct Assembly {
     pub settings: Vec<(usize, &'static str, i64)>,
     /// The files a BeebAsm source says to put on the disc (SAVE, PUTFILE, PUTTEXT, PUTBASIC), in order.
     pub beeb_files: Vec<beeb::File>,
+    /// The lines of the DSP programs taken in with INCDSP, by the DSP's own addresses.
+    pub dsp: Vec<Placed>,
 }
 
 impl Assembly {
@@ -197,6 +204,12 @@ impl Assembly {
         self.lines.iter().find(|p| p.file == file && p.line == line && !p.bytes.is_empty()).map(|p| p.address)
     }
 
+    /// A line of a DSP program in it, by the address it's at and the instruction that's there: programs may take turns in
+    /// the DSP's little memory.
+    pub fn dsp_line_at(&self, address: u32, bytes: &[u8]) -> Option<(usize, usize)> {
+        self.dsp.iter().find(|p| p.address == i64::from(address) && p.bytes == bytes).map(|p| (p.file, p.line))
+    }
+
     /// Where it should start: the source's own entry, or else its first byte.
     pub fn start(&self) -> Option<i64> {
         self.entry.or_else(|| self.chunks.iter().find(|c| !c.bytes.is_empty()).map(|c| c.address))
@@ -228,6 +241,9 @@ pub struct Options<'a> {
 
 /// Assembles a program as `assemble_at` does, with more to draw on.
 pub fn assemble_with(isa: &dyn Isa, path: &Path, text: &str, read: &dyn Fn(&Path) -> Result<Vec<u8>, String>, base: i64, options: &Options) -> Assembly {
+    if let Some(assembly) = isa.whole(path, text, read, base) {
+        return assembly;
+    }
     let assemble_relocating = |table: &[i64], moved| assemble_relocating(isa, path, text, read, base, table, moved, options, None);
     let first = assemble_relocating(&[], false);
     if first.relocations.is_empty() {
@@ -477,6 +493,8 @@ struct Pass<'a> {
     leaving: bool,
     /// The Amiga's sections, when the program is being made into hunks.
     hunks: Option<hunk::Layout>,
+    /// The next offset RS gives.
+    offset: i64,
     /// In DASM's SEG.U: room is left, as for RAM, but nothing is written.
     uninitialised: bool,
 }
@@ -523,6 +541,7 @@ impl<'a> Pass<'a> {
             absolute: false,
             global: String::new(),
             macro_scope: None,
+            offset: 0,
             outer_scopes: Vec::new(),
             macros: HashMap::new(),
             expansions: 0,
@@ -823,6 +842,10 @@ impl<'a> Pass<'a> {
         }
         // Conditions are followed even when not assembling, to find their ends.
         if matches!(word.as_str(), "if" | "ifdef" | "ifndef" | "ifn" | "else" | "elseif" | "endif" | "endc" | "ifeq" | "ifne" | "ifused" | "ifnused" | "ifd" | "ifnd" | "ifc" | "ifnc" | "ifgt" | "ifge" | "iflt" | "ifle") {
+            // A label in front of one is a label all the same.
+            if let Some(label) = label.as_deref().filter(|_| self.active()) {
+                self.define(label, self.pc + self.shift, false);
+            }
             self.condition(&word, rest[rest.find(char::is_whitespace).unwrap_or(rest.len())..].trim());
             return;
         }
@@ -851,6 +874,33 @@ impl<'a> Pass<'a> {
                 Err(problem) => self.problem(problem),
             }
             return;
+        }
+        // Devpac's structures: RS.L gives a label the next offset and leaves no room, and RSRESET and RSSET say from where.
+        if self.isa.name() == "68000" {
+            let (op, value) = split_word(rest);
+            let op = op.to_ascii_lowercase();
+            let unit = match op.as_str() {
+                "rs.b" => 1,
+                "rs" | "rs.w" => 2,
+                "rs.l" | "rs.s" => 4,
+                "rs.d" => 8,
+                "rs.x" | "rs.p" => 12,
+                "rsset" | "rsreset" => 0,
+                _ => -1,
+            };
+            if unit >= 0 {
+                let value = cut_at_space(value.trim()).to_string();
+                let count = if op == "rsreset" || value.is_empty() { 0 } else { self.eval(&value).unwrap_or_else(|problem| { self.problem(problem); 0 }) };
+                if unit == 0 {
+                    self.offset = count;
+                } else {
+                    if let Some(label) = &label {
+                        self.define(label, self.offset, false);
+                    }
+                    self.offset += count * unit;
+                }
+                return;
+            }
         }
         // A label given a value.
         if let Some(label) = &label {
@@ -1462,7 +1512,7 @@ impl<'a> Pass<'a> {
             return;
         }
         // The 680x0's room for floating-point numbers: DS.S, DS.D, DS.X, DS.P.
-        let float_room = self.isa.name() == "68000" && matches!(directive.split_once('.'), Some(("ds" | "rs" | "blk", "s" | "d" | "x" | "p")));
+        let float_room = self.isa.name() == "68000" && matches!(directive.split_once('.'), Some(("ds" | "blk", "s" | "d" | "x" | "p")));
         if (DIRECTIVES.contains(&directive.as_str()) || float_room) && !(self.isa.is_instruction(&lower) && !lower.starts_with(['.', '!'])) {
             self.directive(&directive, operands);
             return;
@@ -1523,9 +1573,9 @@ impl<'a> Pass<'a> {
         let operands = operands.trim();
         // Motorola's sizes: DC.B, DC.W, DC.L, DS.B and so on.
         let (directive, size) = match directive.split_once('.') {
-            Some((name, size @ ("b" | "w" | "l" | "s"))) if matches!(name, "dc" | "ds" | "dcb" | "rs" | "blk") => (name, Some(size)),
+            Some((name, size @ ("b" | "w" | "l" | "s"))) if matches!(name, "dc" | "ds" | "dcb" | "blk") => (name, Some(size)),
             // The 680x0's floating-point sizes, for room: single, double, extended and packed decimal.
-            Some((name, size @ ("d" | "x" | "p"))) if matches!(name, "ds" | "rs" | "blk") => (name, Some(size)),
+            Some((name, size @ ("d" | "x" | "p"))) if matches!(name, "ds" | "blk") => (name, Some(size)),
             _ => (directive, None),
         };
         let m68k = self.isa.name() == "68000";
@@ -1540,7 +1590,7 @@ impl<'a> Pass<'a> {
         match (directive, size) {
             ("dc", Some("w" | "l")) => return self.directive(if unit == 2 { "dw" } else { "dd" }, operands),
             ("dc", Some(_)) => return self.directive("db", operands),
-            ("ds" | "rs" | "blk", Some(_)) => {
+            ("ds" | "blk", Some(_)) => {
                 let count = self.eval(operands).unwrap_or(0);
                 return self.directive("ds", &format!("{}", count * unit));
             }
@@ -1728,6 +1778,18 @@ impl<'a> Pass<'a> {
                         let to = length.map_or(bytes.len(), |l| (from + l).min(bytes.len()));
                         self.emit(bytes[from..to].to_vec());
                     }
+                    Err(problem) => self.problem(crate::i18n::tf!("{name} couldn't be read: {problem}")),
+                }
+            }
+            // INCDSP "rings.dsp"[,address]: a program for the DSP3210, assembled here. With a label in front, the
+            // DSP's own labels are to be had as Label_name.
+            "incdsp" => {
+                let items = split_operands(operands);
+                let name = unquote(items.first().map(String::as_str).unwrap_or(""));
+                let origin = items.get(1).map_or(0, |v| self.eval(v).unwrap_or(0));
+                let path = self.beside(&name);
+                match (self.read)(&path) {
+                    Ok(bytes) => self.dsp_program(&path, &String::from_utf8_lossy(&bytes), origin),
                     Err(problem) => self.problem(crate::i18n::tf!("{name} couldn't be read: {problem}")),
                 }
             }
@@ -2473,6 +2535,27 @@ impl<'a> Pass<'a> {
         beside
     }
 
+    fn dsp_program(&mut self, path: &Path, text: &str, origin: i64) {
+        let made = limoniter_dsp3210::asm::assemble_files(path, text, origin as u32, self.read);
+        if self.last {
+            let before = self.out.files.len();
+            self.out.files.extend(made.files.iter().cloned());
+            self.out.problems.extend(made.problems.iter().map(|fault| dsp3210::problem(fault, before)));
+            self.out.warnings.extend(made.warnings.iter().map(|fault| dsp3210::problem(fault, before)));
+            self.out.dsp.extend(made.made.iter().filter(|line| line.instruction).map(|line| Placed { file: before + line.file, line: line.line, address: line.address.into(), bytes: line.bytes.clone() }));
+        }
+        if let Some(label) = self.line_label.clone() {
+            let global = self.global.clone();
+            let mut symbols: Vec<(String, i64)> = made.symbols.into_iter().collect();
+            symbols.sort();
+            for (name, value) in symbols {
+                self.define(&format!("{label}_{name}"), value, false);
+            }
+            self.global = global;
+        }
+        self.emit(made.bytes);
+    }
+
     fn collected(&mut self, done: Collecting) {
         match done.kind {
             CollectKind::Macro { name, params } => {
@@ -2640,6 +2723,10 @@ impl Scope for Pass<'_> {
         self.pc + self.shift
     }
 
+    fn bits_first(&self) -> bool {
+        self.isa.name() == "68000"
+    }
+
     fn caret_is_power(&self) -> bool {
         self.acme || self.beeb
     }
@@ -2767,7 +2854,7 @@ impl Line<'_, '_> {
 
 /// Words the assembler itself understands.
 pub const DIRECTIVES: &[&str] = &[
-    "org", "equ", "defl", "db", "defb", "byte", "dm", "defm", "fcb", "fcc", "text", "ascii", "asc", "dz", "asciz", "dc", "abyt", "dfb", "dw", "defw", "word", "fdb", "addr", "dd", "dword", "long", "defd", "ds", "defs", "block", "rmb", "dsb", "align", "even", "include", "incsrc", "use", "get", "incbin", "binary", "insert", "end", "ent", "entry", "macro", "rept", "dup", "repeat", "endm", "endr", "edup", "endmacro", "endrepeat", "device", "savesna", "savetap", "savenex", "savebin", "savetrd", "save3dos", "emptytap", "output", "display", "message", "echo", "print", "warning", "assert", "error", "fail", "opt", "list", "nolist", "title", "page", "section", "cpu", "setdp", "module", "endmodule", "slot", "mmu", "labelslist", "nam", "ttl", "spc", "disp", "phase", "dephase", "unphase", "by", "wo", "tx", "raw", "pet", "scr", "fill", "res", "source", "src", "to", "segment", "zeropage", "code", "data", "bss", "rodata", "import", "export", "importzp", "exportzp", "proc", "endproc", "scope", "endscope", "setcpu", "p02", "pc02", "incdir", "fcs", "dc.b", "dc.w", "dc.l", "ds.b", "ds.w", "ds.l", "dcb.b", "dcb.w", "dcb.l", "rs.b", "rs.w", "rs.l", "cnop", "processor", "seg", "seg.u", "rorg", "rend", "xdef", "xref", "set", "zmb", "for", "zone", "endzone", "define", "define+", "undefine", "defarray", "defarray+", "ifused", "ifnused", "struct", "ends", "dg", "dh", "inchob", "sldopt", "cspectmap", "d24", "outend", "savedev", "defg", "defh", "hex", "relocate_start", "relocate_end", "relocate_table", "code_c", "code_f", "data_c", "data_f", "bss_c", "bss_f", "basicupstart", "basicupstart2", "beeb_guard", "beeb_clear", "beeb_skip", "beeb_skipto", "beeb_assert", "beeb_copyblock", "beeb_save", "beeb_put",
+    "org", "equ", "defl", "db", "defb", "byte", "dm", "defm", "fcb", "fcc", "text", "ascii", "asc", "dz", "asciz", "dc", "abyt", "dfb", "dw", "defw", "word", "fdb", "addr", "dd", "dword", "long", "defd", "ds", "defs", "block", "rmb", "dsb", "align", "even", "include", "incsrc", "use", "get", "incbin", "incdsp", "binary", "insert", "end", "ent", "entry", "macro", "rept", "dup", "repeat", "endm", "endr", "edup", "endmacro", "endrepeat", "device", "savesna", "savetap", "savenex", "savebin", "savetrd", "save3dos", "emptytap", "output", "display", "message", "echo", "print", "warning", "assert", "error", "fail", "opt", "list", "nolist", "title", "page", "section", "cpu", "setdp", "module", "endmodule", "slot", "mmu", "labelslist", "nam", "ttl", "spc", "disp", "phase", "dephase", "unphase", "by", "wo", "tx", "raw", "pet", "scr", "fill", "res", "source", "src", "to", "segment", "zeropage", "code", "data", "bss", "rodata", "import", "export", "importzp", "exportzp", "proc", "endproc", "scope", "endscope", "setcpu", "p02", "pc02", "incdir", "fcs", "dc.b", "dc.w", "dc.l", "ds.b", "ds.w", "ds.l", "dcb.b", "dcb.w", "dcb.l", "rs.b", "rs.w", "rs.l", "rsset", "rsreset", "cnop", "processor", "seg", "seg.u", "rorg", "rend", "xdef", "xref", "set", "zmb", "for", "zone", "endzone", "define", "define+", "undefine", "defarray", "defarray+", "ifused", "ifnused", "struct", "ends", "dg", "dh", "inchob", "sldopt", "cspectmap", "d24", "outend", "savedev", "defg", "defh", "hex", "relocate_start", "relocate_end", "relocate_table", "code_c", "code_f", "data_c", "data_f", "bss_c", "bss_f", "basicupstart", "basicupstart2", "beeb_guard", "beeb_clear", "beeb_skip", "beeb_skipto", "beeb_assert", "beeb_copyblock", "beeb_save", "beeb_put",
 ];
 
 /// The line without its comment: from a ; or // that isn't in quotes. AF' isn't a quote.

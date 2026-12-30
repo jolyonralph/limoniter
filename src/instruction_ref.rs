@@ -43,6 +43,8 @@ pub fn flag_names(cpu: Cpu) -> &'static [&'static str] {
         Cpu::M6502 => &["N", "V", "D", "I", "Z", "C"],
         Cpu::M6809 => &["E", "F", "H", "I", "N", "Z", "V", "C"],
         Cpu::M68k => &["X", "N", "Z", "V", "C"],
+        // The registers' flags, and then the accumulators'.
+        Cpu::Dsp3210 => &["n", "z", "v", "c", "N", "Z", "V", "U"],
         // The Game Boy's and the SNES sound processor's: forms and encodings are shown, but not notes yet.
         Cpu::X86 | Cpu::Arm | Cpu::Sm83 | Cpu::Spc700 => &[],
     }
@@ -63,6 +65,65 @@ pub fn flag_meaning(mark: char) -> &'static str {
 }
 
 // Each table: the mnemonics a note is for, the flags, the timing (if the forms don't show it) and the note.
+
+/// The DSP3210's, from what `dsp3210` does, which is AT&T's Information Manual's.
+const DSP3210: &[(&str, &str, &str, &str)] = &[
+    ("accumulators", "----****", "4 clocks", "Multiplies and adds in one instruction, and can store the answer too. Two of its three numbers may come from memory, by r1 to r14, each pointer moved on after by ++, -- or ++ and r15 to r19. The new number can be added to in the next instruction, but multiplied only from the third after; what's stored can be read from the fourth after."),
+    ("registers", "****----", "4 clocks", "Whole numbers in r1 to r22, by 32 bits, or by 16 with (short). With no = only the flags are set: r1 - 4 compares. + - << >> (nothing comes in at the top) $>> (the sign does) & | ^ &~ # (a sum with its carries going the other way, for a Fourier transform's order) and <<< >>> (by one, through the carry)."),
+    ("memory", "****----", "4 clocks", "Between a register and memory: 32 bits, or (byte), (char), (hbyte), (ushort), (short). *0xF1D0 is an address in the chip's own memory. What's loaded can't be used by the very next instruction, and a register can't be stored right after an accumulator instruction whose first number was in memory. Storing leaves the flags alone."),
+    ("goto pcgoto", "--------", "4 clocks", "Goes somewhere else, after the instruction that follows it. goto has an address, or a register and a number; pcgoto a label that's near, wherever the program is."),
+    ("call pccall", "--------", "4 clocks", "Goes to a routine, after the instruction that follows it, with the address to come back to in the register in brackets. pccall is for a label that's near."),
+    ("return", "--------", "4 clocks", "Goes back to the address in a register, after the instruction that follows it."),
+    ("ireturn", "????????", "", "Goes back from an interrupt, at once, with the accumulators and flags as they were before it."),
+    ("if", "--------", "4 clocks", "Does what follows if something's so. A goto, and the instruction after it is done either way; or arithmetic. The registers' flags: eq ne pl mi vc vs cc cs ge lt gt le hi ls; the accumulators', as they were four instructions ago: age alt agt ale aeq ane avc avs auc aus. if(r1-- >= 0) takes one off, and goes while it wasn't less than 0."),
+    ("do dolock", "--------", "4 clocks once", "Does the next instructions again and again, with nothing lost in going round: do 1, 9 does two of them ten times. Both numbers are one less than how many; the second may be in a register. dolock keeps the bus as well."),
+    ("doblock", "--------", "4 clocks once", "Does the next instruction again and again, one more time than the number, with the bus kept: for moving memory with *r2++ = a0 = *r1++."),
+    ("nop", "--------", "4 clocks", "Does nothing: for after a goto, or while a number gets ready."),
+    ("waiti", "--------", "", "Waits for an interrupt."),
+    ("sftrst", "--------", "", "Puts the chip back to its base level, as after an error."),
+    ("ic", "----****", "4 clocks", "A byte of mu-law or A-law sound, or a plain one, to a floating-point number, as dauc says."),
+    ("oc", "--------", "4 clocks", "A floating-point number to a byte, of mu-law or A-law sound or a plain one, as dauc says."),
+    ("float16 float32", "----****", "4 clocks", "A whole number of 16 or 32 bits, from memory or the top of an accumulator, to a floating-point one."),
+    ("int16 int32", "--------", "4 clocks", "A floating-point number to a whole one of 16 or 32 bits, rounded as dauc says, and no further than there's room for. It's for storing: the accumulator's no longer a floating-point number."),
+    ("round", "----****", "4 clocks", "An accumulator's 40 bits to the 32 that memory has."),
+    ("ifalt ifaeq ifagt", "--------", "4 clocks", "Gives an accumulator a number only if the last answer was less than 0, 0, or more than 0. These see the flags at once, so there's no waiting as with a goto."),
+    ("ieee", "--------", "4 clocks", "The chip's own floating-point number to the IEEE's, which other processors have, to be stored."),
+    ("dsp", "----****", "4 clocks", "An IEEE floating-point number to the chip's own."),
+    ("seed", "----****", "4 clocks", "A first guess at one over a number, to be made better by multiplying: x = x * (2 - n * x), twice."),
+];
+
+/// Ways of writing each. A label is one that's near.
+const DSP_FORMS: &[(&str, &[&str])] = &[
+    ("accumulators", &["a0 = a1 + a2 * a3", "a0 = a1 - *r1++ * *r2++", "*r3++ = a0 = a1 + *r1++ * *r2++r15", "a0 = *r1 * *r2--", "a0 = *r1 + a1 * *r2", "a0 = a1 + (*r3++ = *r1++) * *r2++", "a0 = *r1", "a0 = -a1", "a0 = *r1 + *r2", "*r2++ = a0 = *r1++"]),
+    ("registers", &["r1 = r2", "r1 = r2 + 4", "r1 = r2 + r3", "r1 = r2 - r3", "r1 = r1 & 0xFF", "r1 = r1 << 2", "r1 = r2 >> r3", "r1 = r1 $>> 4", "r1 = r2 * 2", "r1 = r2 / 2", "r1 = 100", "r1 = (ushort24) 0xF100", "r1 = r1 <<| 0x5003", "r1 = (short) r2 + r3", "r1 - 4", "r1 & 1"]),
+    ("memory", &["r1 = *r2", "r1 = *r2++", "r1 = *r2++r15", "*r2-- = r1", "r1 = (short) *r2++", "*r2++ = (byte) r1", "r1 = *0xF1D0", "*0xF1D0 = r1", "pcw = (short) *r2", "dauc = r0"]),
+    ("goto", &["goto r1", "goto r1 + 8", "goto 0x1000"]),
+    ("pcgoto", &["pcgoto label"]),
+    ("call", &["call 0x1000 (r18)", "call r1 (r18)"]),
+    ("pccall", &["pccall label (r18)"]),
+    ("return", &["return (r18)"]),
+    ("ireturn", &["ireturn"]),
+    ("if", &["if(eq) pcgoto label", "if(agt) pcgoto label", "if(r1-- >= 0) pcgoto label", "if(ne) goto r1", "if(lt) r1 = r2", "if(cs) r1 = r2 + 1"]),
+    ("do", &["do 1, 99", "do 1, r1"]),
+    ("dolock", &["dolock 1, 99", "dolock 1, r1"]),
+    ("doblock", &["doblock 99", "doblock r1"]),
+    ("nop", &["nop"]),
+    ("waiti", &["waiti"]),
+    ("sftrst", &["sftrst"]),
+    ("ic", &["a0 = ic(*r1++)"]),
+    ("oc", &["*r1++ = a0 = oc(a1)"]),
+    ("float16", &["a0 = float16(*r1++)"]),
+    ("float32", &["a0 = float32(*r1++)", "a0 = float32(a1)"]),
+    ("int16", &["*r1++ = a0 = int16(a1)"]),
+    ("int32", &["*r1++ = a0 = int32(a1)"]),
+    ("round", &["a0 = round(a1)", "*r1++ = a0 = round(a1)"]),
+    ("ifalt", &["a0 = ifalt(a1)", "*r1++ = a0 = ifalt(*r2++)"]),
+    ("ifaeq", &["a0 = ifaeq(a1)"]),
+    ("ifagt", &["a0 = ifagt(a1)", "a0 = ifagt(*r1)"]),
+    ("ieee", &["*r1++ = a0 = ieee(a1)"]),
+    ("dsp", &["a0 = dsp(*r1++)"]),
+    ("seed", &["a0 = seed(a1)"]),
+];
 
 const Z80: &[(&str, &str, &str, &str)] = &[
     ("adc", "***V0*", "", "Adds the operand and the carry flag to A, or a register pair and the carry to HL. Used for sums wider than one register."),
@@ -376,6 +437,7 @@ fn table(cpu: Cpu) -> &'static [(&'static str, &'static str, &'static str, &'sta
         Cpu::M6502 => M6502,
         Cpu::M6809 => M6809,
         Cpu::M68k => M68K,
+        Cpu::Dsp3210 => DSP3210,
         Cpu::X86 | Cpu::Arm | Cpu::Sm83 | Cpu::Spc700 => &[],
     }
 }
@@ -414,6 +476,9 @@ pub fn mnemonics(cpu: Cpu) -> Vec<String> {
 /// The instruction on a line of source: its first word that's one of the processor's instructions, after any
 /// label. A comment or a string isn't looked in.
 pub fn instruction_at(cpu: Cpu, line: &str) -> Option<String> {
+    if cpu == Cpu::Dsp3210 {
+        return dsp_instruction_at(line);
+    }
     let isa = cpu.isa();
     let code = line.split(';').next().unwrap_or("");
     let code = if matches!(cpu, Cpu::M68k | Cpu::M6809) { code.split('*').next().unwrap_or("") } else { code };
@@ -424,6 +489,28 @@ pub fn instruction_at(cpu: Cpu, line: &str) -> Option<String> {
         }
     }
     None
+}
+
+/// The same, of the DSP3210's: a statement's word if it has one, or else what sort it is by what's in it.
+fn dsp_instruction_at(line: &str) -> Option<String> {
+    let code = line.split("//").next()?.split(';').find(|s| !s.trim().is_empty())?;
+    // A label may have a word's name.
+    let code = code.split_once(':').map_or(code, |(_, statement)| statement);
+    let words: Vec<&str> = code.split(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '_' | '.'))).filter(|w| !w.is_empty()).collect();
+    if let Some(word) = words.iter().find(|w| crate::asm::dsp3210::WORDS.contains(w)) {
+        return Some(word.to_string());
+    }
+    let register = |w: &&str| w.strip_prefix('r').is_some_and(|n| n.parse::<u8>().is_ok()) || matches!(*w, "pc" | "sp" | "evtp" | "ps" | "pcw" | "emr" | "dauc" | "ctr");
+    let kind = if words.iter().any(|w| matches!(*w, "a0" | "a1" | "a2" | "a3")) {
+        "accumulators"
+    } else if !words.iter().any(register) {
+        return None;
+    } else if code.trim_start().starts_with('*') || code.split_once('=').is_some_and(|(_, from)| from.rsplit(')').next().is_some_and(|from| from.trim_start().starts_with('*'))) {
+        "memory"
+    } else {
+        "registers"
+    };
+    Some(kind.to_string())
 }
 
 // ---------- Forms ----------
@@ -463,6 +550,8 @@ fn templates(cpu: Cpu) -> &'static [&'static str] {
             "", "a", "b", "[hl]", "{n}", "a,b", "a,{n}", "a,[hl]", "b,a", "b,{n}", "[hl],a", "[hl],{n}", "a,[{w}]", "[{w}],a", "a,[bc]", "a,[de]", "[bc],a", "[de],a", "a,[hl+]", "[hl+],a", "a,[hl-]", "[hl-],a", "a,[c]", "[c],a",
             "[{w}],sp", "bc,{w}", "de,{w}", "hl,{w}", "sp,{w}", "sp,hl", "hl,sp+{d}", "hl,bc", "sp,{d}", "bc", "de", "hl", "af", "{w}", "nz,{w}", "z,{w}", "nc,{w}", "c,{w}", "{e}", "nz,{e}", "z,{e}", "nc,{e}", "c,{e}", "nz", "z", "nc", "c", "0", "7,b", "7,[hl]", "$38",
         ],
+        // Its forms are written out (see DSP_FORMS).
+        Cpu::Dsp3210 => &[],
         // The SNES's sound processor, in Sony's syntax.
         Cpu::Spc700 => &[
             "", "a", "x", "y", "a,#{n}", "a,{z}", "a,{z}+x", "a,{a}", "a,{a}+x", "a,{a}+y", "a,(x)", "a,({z}+x)", "a,({z})+y", "{z},a", "{a},a", "x,#{n}", "y,#{n}", "x,{z}", "y,{z}", "{z},#{n}", "{z},{z}", "ya,{z}", "{z},ya", "{a}", "{e}", "{z}", "{z}.1", "{z}.1,{e}",
@@ -560,6 +649,13 @@ thread_local! {
 /// The forms an instruction has, with its bytes: a 680x0 instruction the 68000 hasn't got (MOVEC, BFEXTU) in its
 /// 68020 forms, with no cycles, since those processors' times can't be given as one figure.
 fn forms(cpu: Cpu, mnemonic: &str) -> Vec<Form> {
+    if cpu == Cpu::Dsp3210 {
+        let examples = DSP_FORMS.iter().filter(|(name, _)| *name == mnemonic).flat_map(|(_, examples)| *examples);
+        return examples.filter_map(|example| {
+            let made = limoniter_dsp3210::asm::assemble(&format!("{example}\nnop\nlabel: nop"), 0).ok()?;
+            Some(Form { form: example.to_string(), encoding: made.bytes[..4].iter().map(|b| format!("{b:02X}")).collect::<Vec<_>>().join(" "), cycles: None })
+        }).collect();
+    }
     let plain = forms_here(cpu, mnemonic);
     if !plain.is_empty() || cpu != Cpu::M68k {
         return plain;
@@ -721,8 +817,25 @@ mod tests {
     }
 
     #[test]
+    fn the_dsp3210s_are_known_by_what_they_are() {
+        for (line, name) in [
+            ("round: *r3++ = a0 = a1 + *r1++ * *r2++ // more", Some("accumulators")), ("  a0 = float32(*r1)", Some("float32")), ("  if(r1-- >= 0) pcgoto round", Some("if")),
+            ("  r1 = *r2++", Some("memory")), ("  r1 = (short) *r2", Some("memory")), ("  *0xF1D0 = r1", Some("memory")), ("  r1 = r2 + 4", Some("registers")), ("  r1 - 4", Some("registers")),
+            ("  ; r1 = r2 * 2", Some("registers")), ("  // nothing", None), ("  .word 1, 2", None), ("SIZE = 4", None),
+        ] {
+            assert_eq!(instruction_at(Cpu::Dsp3210, line).as_deref(), name, "{line}");
+        }
+        for name in mnemonics(Cpu::Dsp3210) {
+            let made = reference(Cpu::Dsp3210, &name).unwrap();
+            let all = DSP_FORMS.iter().find(|(n, _)| *n == name).unwrap().1;
+            assert_eq!(made.forms.len(), all.len(), "{name}: {:?}", made.forms);
+        }
+        assert_eq!(form(&reference(Cpu::Dsp3210, "return").unwrap(), "return (r18)").encoding, "80 34 00 00");
+    }
+
+    #[test]
     fn every_note_has_a_flag_for_each_flag_and_names_real_instructions() {
-        for cpu in [Cpu::Z80, Cpu::M6502, Cpu::M6809, Cpu::M68k] {
+        for cpu in [Cpu::Z80, Cpu::M6502, Cpu::M6809, Cpu::M68k, Cpu::Dsp3210] {
             let isa = cpu.isa();
             for (names, flags, _, text) in table(cpu) {
                 assert_eq!(flags.chars().count(), flag_names(cpu).len(), "{names}");
@@ -734,7 +847,7 @@ mod tests {
             }
             // And every instruction of the documented set has a note.
             let missing: Vec<String> = mnemonics(cpu).into_iter().filter(|m| about(cpu, m).is_none()).collect();
-            if cpu == Cpu::M6502 {
+            if matches!(cpu, Cpu::M6502 | Cpu::Dsp3210) {
                 assert!(missing.is_empty(), "{missing:?}");
             }
         }

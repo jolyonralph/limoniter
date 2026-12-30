@@ -1,0 +1,10 @@
+[package]
+name = "limoniter-m68000"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "The Motorola 68000, a bus cycle at a time, for Limoniter's Macintosh and Amiga."
+
+[dependencies]
+limoniter-kept = { path = "../kept" }

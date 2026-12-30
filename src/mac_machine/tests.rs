@@ -42,6 +42,176 @@ fn the_clocks_second_goes_by_and_its_chip_is_read() {
     assert!((before + 9..=before + 11).contains(&mac.board.clock.seconds));
 }
 
+/// An LC's video in 256 colours, its table, and the interrupt as each picture ends, which comes 66.67 times a second.
+#[test]
+fn an_lc_shows_its_colours() {
+    let source = " org $a00000\n dc.l $8000,start\nstart: lea vbl(pc),a0\n move.l a0,$68.w\n clr.w $1000.w\n lea $f26000,a1\n move.b #3,$10(a1)\n move.b #$c0,$12(a1)\n move.b #$82,$13(a1)\n\
+        lea $f24000,a2\n move.b #5,(a2)\n move.b #$10,1(a2)\n move.b #$80,1(a2)\n move.b #$f0,1(a2)\n move.b #5,$f40403\n move.w #$2000,sr\nhere: bra.s here\n\
+        vbl: addq.w #1,$1000.w\n move.b #$40,2(a1)\n rte\n"
+        .replace("        lea", " lea")
+        .replace("        vbl", "vbl");
+    let assembly = crate::asm::assemble(&crate::asm::m68k::M68k, Path::new("rom.s"), &source, &|_| Err("no files".into()));
+    assert!(assembly.ok(), "{:?}", assembly.problems);
+    let mut rom = assembly.image(0xA0_0000, assembly.highest().unwrap());
+    rom.resize(0x8_0000, 0);
+    let mut mac = Mac::new(Model::Lc, &rom, 4096, None, 0, None);
+    for _ in 0..61 {
+        mac.frame();
+    }
+    let mut picture = Vec::new();
+    mac.board.v8.as_ref().unwrap().picture(&mut picture);
+    assert_eq!((picture.len(), picture[640 + 2], picture[640 + 3]), (640 * 480, [0; 3], [0x10, 0x80, 0xF0]));
+    let count = mac.board.peek_word(0x1000);
+    assert!((65..=69).contains(&count), "{count}");
+}
+
+/// A Classic II's picture is in its RAM, near the top of the two megabytes that are always at 8 MB; and a debugger reads through
+/// the tables of its 68030's MMU.
+#[test]
+fn a_classic_ii_shows_its_ram() {
+    // One table, of eight descriptors for 512 MB each, the first two of them for the same memory.
+    let source = " org $a00000\n dc.l $8000,start\nstart: move.b #$20,$f26001\n move.w #$a5c3,$9f9a80\n lea $4000.w,a0\n moveq #7,d0\nfill: move.l #$02000001,(a0)+\n dbra d0,fill\n move.l #1,$4000.w\n move.l #1,$4004.w\n move.l #$1234,$3000.w\n\
+        lea root(pc),a1\n pmove (a1),crp\n pmove 8(a1),tc\nhere: bra.s here\n cnop 0,4\nroot: dc.l $80000002,$4000,$80f03e00\n"
+        .replace("        lea root", " lea root");
+    let assembly = crate::asm::assemble(&crate::asm::m68k::M68k, Path::new("rom.s"), &format!(" mc68030\n{source}"), &|_| Err("no files".into()));
+    assert!(assembly.ok(), "{:?}", assembly.problems);
+    let mut rom = assembly.image(0xA0_0000, assembly.highest().unwrap());
+    rom.resize(0x8_0000, 0);
+    let mut mac = Mac::new(Model::Classic2, &rom, 4096, None, 0, None);
+    for _ in 0..3 {
+        mac.frame();
+    }
+    let mut picture = Vec::new();
+    mac.board.v8.as_ref().unwrap().picture(&mut picture);
+    let dots: String = picture[..16].iter().map(|dot| if *dot == [0; 3] { '1' } else { '0' }).collect();
+    assert_eq!((picture.len(), dots.as_str()), (512 * 342, "1010010111000011"));
+    assert_eq!((mac.peek_word(0x3002), mac.peek_word(0x2000_3002)), (0x1234, 0x1234));
+}
+
+/// Sonora's memory while its ROM looks at how much there is, and after.
+#[test]
+fn an_lc_iii_finds_its_memory() {
+    for (megabytes, register) in [(4usize, 0x40u8), (5, 0x41), (6, 0x42), (8, 0x43), (12, 0x44), (20, 0x45), (36, 0x46)] {
+        let mut v8 = v8::V8::new(Model::Lc3, v8::Monitor::Thirteen, megabytes << 20);
+        v8.arrange(false);
+        let there = |v8: &v8::V8, n: usize| if let v8::Place::Ram(at) = v8.decode((n << 20) as u32).0 { Some(at as usize >> 20) } else { None };
+        v8.write_register(1, 0x7F);
+        assert_eq!((there(&v8, 5), there(&v8, 16)), (Some(1), (megabytes > 4).then_some(4)), "{megabytes} MB");
+        v8.write_register(1, register);
+        assert_eq!((0..64).filter_map(|n| there(&v8, n)).collect::<Vec<_>>(), (0..megabytes).collect::<Vec<_>>());
+    }
+}
+
+/// The SE/30's two banks: the room each has is as the second VIA says, and they're there again after both, which is how the ROM
+/// finds where the memory ends.
+#[test]
+fn an_se_30_finds_its_memory() {
+    for (megabytes, size) in [(1usize, 0u8), (2, 0), (4, 1), (5, 1), (8, 1)] {
+        let mut glue = glue::Glue::new(megabytes << 20);
+        glue.via.write(3, 0xC0);
+        glue.via.write(15, size << 6);
+        let there = |n: usize| if let (v8::Place::Ram(at), _) = glue.decode((n << 20) as u32, false) { Some(at as usize >> 20) } else { None };
+        assert_eq!((0..megabytes).map(there).collect::<Vec<_>>(), (0..megabytes).map(Some).collect::<Vec<_>>(), "{megabytes} MB");
+        assert_eq!(there(2 << (size * 2)), Some(0), "{megabytes} MB");
+        // The empty slots don't answer.
+        assert!([0xF900_0000, 0xFB00_0000].iter().all(|at| matches!(glue.decode(*at, false).0, v8::Place::Slot)));
+    }
+}
+
+/// The IIci's banks of RAM are 64 MB apart, each there again and again in its own, for the ROM to find how big they are.
+#[test]
+fn an_iici_finds_its_memory() {
+    for (megabytes, banks) in [(4usize, [4usize, 0]), (5, [1, 4]), (8, [4, 4]), (16, [16, 0]), (20, [4, 16]), (32, [16, 16])] {
+        let mut v8 = v8::V8::new(Model::Iici, v8::Monitor::Thirteen, megabytes << 20);
+        v8.arrange(false);
+        let there = |n: usize| if let v8::Place::Ram(at) = v8.decode((n << 20) as u32).0 { Some(at as usize >> 20) } else { None };
+        let found: Vec<usize> = (0..banks[0]).chain(64..64 + banks[1]).filter_map(there).collect();
+        assert_eq!(found, (0..megabytes).collect::<Vec<_>>(), "{megabytes} MB");
+        assert_eq!((there(banks[0]), there(64 + banks[1])), (Some(0), (banks[1] > 0).then_some(banks[0])), "{megabytes} MB");
+    }
+}
+
+/// The IIci's picture is at the bottom of its RAM, its colours numbered from the bottom of the table's top; and the end of each
+/// picture asks for an interrupt only until the next begins.
+#[test]
+fn an_iici_shows_its_ram() {
+    let mut v8 = v8::V8::new(Model::Iici, v8::Monitor::Thirteen, 4 << 20);
+    v8.write_register(0x10, 1);
+    for (entry, grey) in [(0xFCu8, 10u8), (0xFD, 20), (0xFE, 30), (0xFF, 40)] {
+        v8.write_table(0, entry);
+        (0..3).for_each(|_| v8.write_table(4, grey));
+    }
+    let mut ram = vec![0; 4 << 20];
+    (ram[0], ram[160]) = (0b0001_1011, 0b1100_0000);
+    v8.end_picture(&ram);
+    let mut picture = Vec::new();
+    v8.picture(&mut picture);
+    assert_eq!((picture.len(), &picture[..4], picture[640]), (640 * 480, &[[10; 3], [20; 3], [30; 3], [40; 3]][..], [40; 3]));
+    assert_eq!(v8.read_register(2) & 0x40, 0);
+    v8.begin_picture();
+    assert_eq!(v8.read_register(2) & 0x40, 0x40);
+    assert!((v8::V8::new(Model::Iici, v8::Monitor::Portrait, 4 << 20)).size() == (640, 870));
+}
+
+/// The SE/30's ROM for its video ends in the block that says it's one: its length, a sum of it all, and where its directory is.
+#[test]
+fn an_se_30_has_a_rom_for_its_video() {
+    let card = glue::Glue::new(1 << 20).card;
+    let long = |at: usize| u32::from_be_bytes(card[at..at + 4].try_into().unwrap());
+    let end = card.len();
+    assert_eq!((long(end - 6), &card[end - 2..], card[end - 7], long(end - 16) as usize), (0x5A93_2BC7, &[0u8, 0x0F][..], 1, end));
+    let sum = card.iter().enumerate().fold(0u32, |sum, (n, byte)| sum.rotate_left(1).wrapping_add(if (end - 12..end - 8).contains(&n) { 0 } else { u32::from(*byte) }));
+    assert_eq!(sum, long(end - 12));
+    // The directory's entries are in order, and its end is the one that says so.
+    let mut at = end - 20 - (long(end - 20).wrapping_neg() & 0xFF_FFFF) as usize;
+    let mut last = 0;
+    while card[at] != 0xFF {
+        assert!(card[at] > last);
+        last = card[at];
+        at += 4;
+    }
+    assert_eq!(long(at), 0xFF00_0000);
+}
+
+/// A program draws in the SE/30's video RAM, and works with the 68882.
+#[test]
+fn an_se_30_shows_its_picture_and_does_sums() {
+    let source = " org $40800000\n dc.l $8000,start\nstart: move.b #$10,$50f00600\n clr.b $50f01e00\n move.l #$fee00000,a1\n move.w #$a5c3,$8040(a1)\n fmove.w #2,fp0\n fsqrt.x fp0\n fmul.x fp0,fp0\n fmove.w fp0,$1002.w\n\
+        here: bra.s here\n"
+        .replace("        here", "here")
+        .replace("move.w #$a5c3,$8040(a1)", "add.l #$8040,a1\n move.w #$a5c3,(a1)");
+    let assembly = crate::asm::assemble(&crate::asm::m68k::M68k, Path::new("rom.s"), &format!(" mc68030\n fpu 1\n{source}"), &|_| Err("no files".into()));
+    assert!(assembly.ok(), "{:?}", assembly.problems);
+    let mut rom = assembly.image(0x4080_0000, assembly.highest().unwrap());
+    rom.resize(0x4_0000, 0);
+    let mut mac = Mac::new(Model::Se30, &rom, 1024, None, 0, None);
+    for _ in 0..3 {
+        mac.frame();
+    }
+    assert_eq!((mac.board.picture.rows[0], mac.board.picture.rows[1], mac.peek_word(0x1002)), (0xA5, 0xC3, 2));
+}
+
+/// Each size of memory an LC II can have is all there, the last two megabytes of ten being the board's own.
+#[test]
+fn an_lc_ii_finds_its_memory() {
+    for (kilobytes, register) in [(4096, 0x04u8), (6144, 0x44), (8192, 0x84), (10_240, 0xC4)] {
+        let ram = if kilobytes == 10_240 { 12_288 } else { kilobytes } * 1024;
+        let mut v8 = v8::V8::new(Model::Lc2, v8::Monitor::Thirteen, ram);
+        assert!(v8.write_register(1, register));
+        v8.arrange(false);
+        let places: std::collections::BTreeSet<u32> = (0..kilobytes as u32 / 1024).filter_map(|n| if let v8::Place::Ram(at) = v8.places[n as usize] { Some(at) } else { None }).collect();
+        assert_eq!(places.len(), kilobytes / 1024, "{kilobytes}K: {:?}", v8.places);
+    }
+}
+
+#[test]
+fn each_mac_takes_the_floppies_its_drives_do() {
+    let floppies = [Floppy::blank(1), Floppy::blank(2), Floppy::blank_high()];
+    for (model, takes) in [(Model::Mac512, [true, false, false]), (Model::Plus, [true, true, false]), (Model::Lc, [true; 3]), (Model::Classic2, [true; 3]), (Model::ColorClassic, [true; 3]), (Model::Lc3, [true; 3]), (Model::Se30, [true; 3]), (Model::Iici, [true; 3])] {
+        assert_eq!([0, 1, 2].map(|n| model.takes(&floppies[n])), takes, "{}", model.name());
+    }
+}
+
 /// The IWM reads a disk's track as the ROM would: the first header it finds is one of track 0's.
 #[test]
 fn a_program_reads_a_header_off_a_disk() {
@@ -72,13 +242,13 @@ fn it_stops_where_its_told() {
     let mut mac = plus(" moveq #0,d0\nloop: addq.l #1,d0\n move.w d0,$3000.w\n bra.s loop");
     mac.set_watched(vec![(0x3000, 0x3000)]);
     mac.frame();
-    assert!(mac.stops.paused && mac.cpu.state.r[0] == 1);
+    assert!(mac.stops.paused && mac.cpu.registers()[0] == 1);
     mac.set_watched(Vec::new());
-    let at = mac.cpu.state.address();
+    let at = mac.cpu.address();
     mac.stops.breakpoints.insert(at);
     mac.carry_on();
     mac.frame();
-    assert!(mac.stops.paused && mac.cpu.state.address() == at && mac.cpu.state.r[0] == 2, "{:?}", mac.cpu.state.r);
+    assert!(mac.stops.paused && mac.cpu.address() == at && mac.cpu.registers()[0] == 2, "{:?}", mac.cpu.registers());
 }
 
 #[test]
@@ -223,11 +393,18 @@ fn real_roms_start() {
                 mac.board.iwm.drives[0].insert(floppy);
             }
             (0..3000).for_each(|_| mac.frame());
-            let black: u32 = mac.board.picture.rows.iter().map(|b| b.count_ones()).sum();
+            let (width, height) = mac.board.size();
+            let mut dots = Vec::new();
+            match &mac.board.v8 {
+                Some(v8) => v8.picture(&mut dots),
+                None => dots.extend(mac.board.picture.rows.iter().flat_map(|byte| (0..8).map(move |n| if byte << n & 0x80 != 0 { [0; 3] } else { [0xFF; 3] }))),
+            }
+            let dark: Vec<bool> = dots.iter().map(|dot| dot.iter().map(|part| u32::from(*part)).sum::<u32>() < 384).collect();
+            let black = dark.iter().filter(|dot| **dot).count() * 100 / (width * height);
             // A grey desktop is half black; the System has its menu bar over it, with the pointer near its left.
-            let menus = mac.board.picture.rows[64 * 19 + 8..64 * 20].iter().all(|b| *b == 0xFF);
-            println!("{} on a {}: {black} dots black, menu bar {menus}", rom.name, model.name());
-            assert!((50_000..120_000).contains(&black), "{} on a {}", rom.name, model.name());
+            let menus = dark[width * 19 + 64..width * 20].iter().all(|dot| *dot);
+            println!("{} on a {}: {black}% of it black, menu bar {menus}", rom.name, model.name());
+            assert!((28..69).contains(&black), "{} on a {}", rom.name, model.name());
             assert!(system.is_none() || menus);
         }
     }

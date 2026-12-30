@@ -109,7 +109,7 @@ impl Limoniter {
             .sessions
             .iter()
             .filter_map(|s| match &s.kind {
-                SessionKind::BuiltIn { doc_id, .. } | SessionKind::Atari2600 { doc_id, .. } | SessionKind::Vectrex { doc_id, .. } | SessionKind::Micro { doc_id, .. } | SessionKind::Teaching { doc_id, .. } | SessionKind::Retro { doc_id, .. } | SessionKind::Acorn { doc_id, .. } | SessionKind::Archimedes { doc_id, .. } | SessionKind::Mac { doc_id, .. } | SessionKind::Pc { doc_id, .. } => Some(*doc_id),
+                SessionKind::BuiltIn { doc_id, .. } | SessionKind::Atari2600 { doc_id, .. } | SessionKind::Vectrex { doc_id, .. } | SessionKind::Micro { doc_id, .. } | SessionKind::Teaching { doc_id, .. } | SessionKind::Retro { doc_id, .. } | SessionKind::Acorn { doc_id, .. } | SessionKind::Archimedes { doc_id, .. } | SessionKind::Mac { doc_id, .. } | SessionKind::Pc { doc_id, .. } | SessionKind::Amiga { doc_id, .. } => Some(*doc_id),
                 SessionKind::App { .. } => None,
             })
             .collect()
@@ -117,7 +117,7 @@ impl Limoniter {
 
     /// Whether the machine of the document in front is in a window of its own, so the main window leaves it out.
     pub(super) fn front_machine_popped(&self) -> bool {
-        self.docs.get(self.active).is_some_and(|doc| self.popouts.holds_machine(doc.id))
+        self.docs.get(self.active).is_some_and(|doc| self.popouts.holds_machine(doc.id) || self.machine_full_screen(doc.id))
     }
 
     /// Moves the terminals, a machine's screen or the debugger into a window of its own, or back.
@@ -175,6 +175,7 @@ impl Limoniter {
                 }
                 seen = Self::seen_place(&ctx, seen);
                 self.popout_frame(ui, held, !focused, &mut asked);
+                self.full_screen_question(&ctx);
             });
             if asked.put_back {
                 back.push(held);
@@ -220,27 +221,26 @@ impl Limoniter {
         let name = self.popout_title(held).map(|(t, _)| t.trim_end_matches(" - Limoniter").to_string()).unwrap_or_default();
         self.popout_bar(ui, name, asked);
         // The debugger's own F11 is Step in.
-        if held != Held::Debugger && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F11)) {
+        if held == Held::Terminals && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F11)) {
             asked.full_screen = Some(!ctx.input(|i| i.viewport().fullscreen.unwrap_or(false)));
         }
         match held {
             Held::Terminals => self.terminal_panel(ui),
             Held::Debugger => self.debug_panel(ui),
             _ => {
-                self.machine_panel(ui);
-                self.atari2600_panel(ui);
-                self.retro_panel(ui);
-                self.vectrex_panel(ui);
-                self.micro_panel(ui);
-                self.acorn_panel(ui);
-                self.archimedes_panel(ui);
-                self.mac_panel(ui, true);
-                self.pc_panel(ui);
-                self.teaching_panel(ui);
+                if machine_of.is_some_and(|id| self.machine_full_screen(id)) {
+                    self.full_screen_elsewhere(ui);
+                } else {
+                    // Its full screen is the picture alone, so this window has none of its own.
+                    if asked.full_screen.take().is_some() || crate::full_screen::key(&ctx, true) {
+                        crate::full_screen::ask(&ctx);
+                    }
+                    self.machine_panels(ui, true);
+                }
             }
         }
         // A Mac's panel fills the window already.
-        if !matches!(held, Held::Machine(id) if self.mac_of(id).is_some()) {
+        if !matches!(held, Held::Machine(id) if self.mac_of(id).is_some() && !self.machine_full_screen(id)) {
             egui::CentralPanel::default().frame(egui::Frame::new().fill(theme::editor_back())).show(ui, |_| {});
         }
         self.active = main_front.and_then(|front| self.docs.iter().position(|doc| doc.id == front)).unwrap_or(0);

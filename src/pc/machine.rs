@@ -968,6 +968,11 @@ impl Pc {
         true
     }
 
+    /// How many floppy drives the board's switches say there are, which the BIOS reads as it starts.
+    pub fn set_floppies(&mut self, count: u8) {
+        self.cpu.bus.ppi.switches.floppies = count.clamp(1, 4);
+    }
+
     pub fn eject_floppy(&mut self, drive: usize) -> Option<Disk> {
         self.cpu.bus.fdc.eject(drive)
     }

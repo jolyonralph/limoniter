@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>9. The blitter · The AAA Programming Manual</title>
+  <meta name="description" content="The old blitter is there and does what it did, by its old registers.">
+  <link rel="canonical" href="https://limoniter.com/aaa-manual/09-the-blitter.html">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://limoniter.com/aaa-manual/09-the-blitter.html">
+  <meta property="og:site_name" content="Limoniter">
+  <meta property="og:title" content="9. The blitter · The AAA Programming Manual">
+  <meta property="og:description" content="The old blitter is there and does what it did, by its old registers.">
+  <meta property="og:image" content="https://limoniter.com/images/social.png">
+  <link rel="icon" type="image/png" href="../images/icon.png">
+  <link rel="stylesheet" href="../css/style.css">
+  <script src="../js/main.js" defer></script>
+</head>
+<body>
+  <!-- Made from data/aaa-manual/09-the-blitter.md by tools/make-howtocode.py. Change that file, not this one. -->
+  <a class="skip" href="#main">Skip to the content</a>
+
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="../index.html">
+        <img src="../images/icon.png" alt="" width="32" height="32">
+        <span>Limoniter</span>
+      </a>
+      <button class="menu-button" aria-expanded="false" aria-controls="nav">Menu</button>
+      <nav id="nav" class="nav">
+        <a href="../index.html#ide">IDE</a>
+        <a href="../index.html#features">Everyday work</a>
+        <a href="../index.html#retro">Older computers</a>
+        <a href="../index.html#machines">Machines</a>
+        <a href="../index.html#send">Send to device</a>
+        <a href="../index.html#screens">Screenshots</a>
+        <a href="../index.html#get">Download</a>
+        <a href="../whats-new.html">What's new</a>
+        <a href="index.html">Guide</a>
+        <a href="https://github.com/jolyonralph/limoniter" class="nav-github">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="section article guide">
+    <div class="wrap guide-layout">
+      <nav class="guide-pages" aria-label="The guide">
+        <p class="guide-pages-title">The AAA Programming Manual</p>
+        <ol>
+<li><a href="index.html">The AAA Programming Manual</a></li>
+<li><a href="01-introduction.html">1. Introduction</a></li>
+<li><a href="02-the-machine.html">2. The machine</a></li>
+<li><a href="03-a-first-program.html">3. A first program, with the system</a></li>
+<li><a href="04-drawing-and-pixels.html">4. Drawing and pixels</a></li>
+<li><a href="05-programs-for-every-amiga.html">5. Programs for every Amiga</a></li>
+<li><a href="06-taking-the-hardware.html">6. Taking the hardware</a></li>
+<li><a href="07-the-display.html">7. The display</a></li>
+<li><a href="08-the-copper.html">8. The copper</a></li>
+<li><a href="09-the-blitter.html" aria-current="page">9. The blitter</a></li>
+<li><a href="10-sprites-and-the-overlay.html">10. Sprites and the overlay</a></li>
+<li><a href="11-sound.html">11. Sound</a></li>
+<li><a href="12-genlock.html">12. Genlock</a></li>
+<li><a href="13-discs-and-disks.html">13. Discs and disks</a></li>
+<li><a href="14-the-dsp.html">14. The DSP3210</a></li>
+<li><a href="15-speed-and-timing.html">15. Speed and timing</a></li>
+<li><a href="16-converting-aa-games-and-demos.html">16. Converting AA games and demos</a></li>
+<li><a href="17-registers.html">17. Index of registers</a></li>
+<li><a href="18-calls.html">18. Index of calls</a></li>
+<li><a href="19-what-isnt-certain.html">19. What isn&#x27;t certain</a></li>
+        </ol>
+      </nav>
+      <div class="guide-page">
+        <p class="back"><a href="../index.html">‹ Limoniter</a></p>
+        <h1>9. The blitter</h1>
+        <div class="article-lead">
+<p>The old blitter is there and does what it did, by its old registers. Beside it is a new one that's given its work in pixels. It finds its own shifts, masks and modulos, takes pixels of any size, and moves longwords, four at a time.</p>
+        </div>
+<nav class="contents" aria-label="On this page">
+<ul>
+<li><a href="#a-picture">A picture</a></li>
+<li><a href="#go">Go</a></li>
+<li><a href="#through-a-mask">Through a mask</a></li>
+<li><a href="#sums">Sums</a></li>
+<li><a href="#lines">Lines</a></li>
+<li><a href="#filling">Filling</a></li>
+<li><a href="#backwards">Backwards</a></li>
+<li><a href="#sorting-and-counting">Sorting and counting</a></li>
+<li><a href="#one-blit-after-another">One blit after another</a></li>
+<li><a href="#who-goes-first">Who goes first</a></li>
+</ul>
+</nav>
+<h2 id="a-picture">A picture</h2>
+<p>It's given three things for each:</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col"></th>
+<th scope="col"></th>
+<th scope="col"></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">Where it is</th>
+<td><code>BLTASRCPTX</code>, <code>BLTBSRCPTX</code>, <code>BLTDSRCPTX</code></td>
+<td><strong>in bits</strong>: the address by 8</td>
+</tr>
+<tr>
+<th scope="row">How wide</th>
+<td><code>BLTASRCWDX</code>, ...</td>
+<td>pixels, in the upper half</td>
+</tr>
+<tr>
+<th scope="row">Which corner to use</th>
+<td><code>BLTAORGX</code>, ...</td>
+<td>across in the upper half, down in the lower</td>
+</tr>
+</tbody></table></div>
+<p>And <code>BLTSIZEX</code>, one for all: height in the upper half, width in the lower.</p>
+<p><strong>The upper half is across in an origin and height in a size.</strong> Everybody gets that wrong once.</p>
+<p>A program can't hold an address multiplied by 8, since nobody knows the address until it's loaded. So work it out as it runs:</p>
+<div class="code-block"><pre><code>BITS	MACRO
+	move.l	#\1,d0
+	lsl.l	#3,d0
+	move.l	d0,\2(a5)
+	ENDM</code></pre></div>
+<p>C isn't a picture of its own. It's what's at D already.</p>
+<h2 id="go">Go</h2>
+<p>Writing <code>BLTFUNCX</code> starts it:</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Bits</th>
+<th scope="col"></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">31–24</th>
+<td>the size of a pixel, twice over: bits to a pixel in the top five, and which power of two in the next three. <code>$43</code> for 8 bits, <code>$84</code> for 16</td>
+</tr>
+<tr>
+<th scope="row">23–21</th>
+<td>filling: exclusive, inclusive, and the first carry</td>
+</tr>
+<tr>
+<th scope="row">20</th>
+<td>the sum is made on each five bits of a 16-bit pixel</td>
+</tr>
+<tr>
+<th scope="row">16</th>
+<td>the low byte is a sum, not logic</td>
+</tr>
+<tr>
+<th scope="row">15–12</th>
+<td>the work: 2, 3 or 4 for a copy of one, two or three sources. 5, 6 or 7 for the same backwards. 8 a line, <code>$B</code> a tally, <code>$C</code> and <code>$D</code> a sort</td>
+</tr>
+<tr>
+<th scope="row">11–8</th>
+<td>which of D, C, B and A come and go by DMA</td>
+</tr>
+<tr>
+<th scope="row">7–0</th>
+<td>the logic, as it's always been, or the sum</td>
+</tr>
+</tbody></table></div>
+<p>A source whose DMA is off is a constant: <code>BLTADATX</code>, <code>BLTBDATX</code>, <code>BLTCDATX</code>. So a block of colour is one write to <code>BLTADATX</code> and a copy of A with only D on.</p>
+<p><strong>Don't touch any of its registers until it's done.</strong> The old one put up with some of that. The document says that this one's results aren't defined.</p>
+<p><a href="examples/ch09_blits.s"><code>examples/ch09_blits.s</code></a> does each kind once.</p>
+<figure class="guide-shot"><img src="images/blits.png" alt="Balls copied, lit and dimmed; lines in and out of rectangles; blocks" loading="lazy"></figure>
+<h2 id="through-a-mask">Through a mask</h2>
+<div class="code-block"><pre><code>THROUGH	equ	PIXEL16|COPY3|USED|USEC|USEB|USEA|$CA	; B where A is 1, else C</code></pre></div>
+<p>The mask is A, and it's <strong>a picture of pixels too</strong>: all ones where the shape is. For 8-bit pixels it's a byte of <code>$FF</code>, not one bit. That costs memory. In return any shape goes to any place with no shift, no extra word and no mask for the edges.</p>
+<p>A shape that's a whole rectangle needs no mask: copy it.</p>
+<h2 id="sums">Sums</h2>
+<p>With bit 16 the low byte is one of these:</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col"></th>
+<th scope="col"></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">1</th>
+<td>A + B</td>
+</tr>
+<tr>
+<th scope="row">2</th>
+<td>A + B + C</td>
+</tr>
+<tr>
+<th scope="row">3</th>
+<td>A − B</td>
+</tr>
+<tr>
+<th scope="row">4</th>
+<td>A + B, and no more than the most</td>
+</tr>
+<tr>
+<th scope="row">5</th>
+<td>A + B + C, the same</td>
+</tr>
+<tr>
+<th scope="row">6</th>
+<td>A − B, and no less than 0</td>
+</tr>
+<tr>
+<th scope="row">7</th>
+<td>the average of A and B</td>
+</tr>
+</tbody></table></div>
+<p>With bit 20 as well, red, green and blue are each added by themselves. That's light, in one blit: 4 for a lamp or an explosion, 6 for a shadow, 7 for glass. The third, fourth and fifth balls in the picture are those.</p>
+<p>For bytes, a sum is of pens. That's useful if you've put your palette in order for it.</p>
+<h2 id="lines">Lines</h2>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col"></th>
+<th scope="col"></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row"><code>BLTLMAPPTX</code>, <code>BLTLMAPWDX</code></th>
+<td>the picture, in bits, and its width</td>
+</tr>
+<tr>
+<th scope="row"><code>BLTLEND1X</code>, <code>BLTLEND2X</code></th>
+<td>the ends, across and then down</td>
+</tr>
+<tr>
+<th scope="row"><code>BLTLCOLORX</code></th>
+<td>the colour, repeated to fill the longword</td>
+</tr>
+<tr>
+<th scope="row"><code>BLTLPATRNX</code></th>
+<td>32 bits of pattern, turned as it goes</td>
+</tr>
+<tr>
+<th scope="row"><code>BLTLCLPAX</code>, <code>BLTLCLPBX</code></th>
+<td>two corners of a rectangle</td>
+</tr>
+<tr>
+<th scope="row"><code>BLTLPMSKX</code></th>
+<td>the bits that may change</td>
+</tr>
+<tr>
+<th scope="row"><code>BLTLFUNCX</code></th>
+<td>start: `PIXELn\</td>
+<td>LINE\</td>
+<td>$CA`</td>
+</tr>
+</tbody></table></div>
+<p>Bits 23 to 21 of the function are the clipping: 4 for inside the rectangle and 5 for inside but not its edge, 7 for outside and 6 for outside with the edge. The ends can be anywhere, off the picture too.</p>
+<p>Bit 20 makes a line go on from another: its first pixel, which the last line drew, is left out, and the pattern carries on. Bit 17 draws one dot on each row, for filling.</p>
+<h2 id="filling">Filling</h2>
+<p>It works from right to left, so on a backwards copy, and it goes by <strong>bits</strong>. So it's for pictures of one plane: draw the outline with one dot a row, fill it, and use that as a mask. For blocks of chunky pixels you don't need it.</p>
+<h2 id="backwards">Backwards</h2>
+<p>If the two rectangles overlap, and D is after A, copy backwards. An origin is then the <strong>lower right</strong> pixel of its rectangle, itself inside. <em>(Chosen.)</em></p>
+<h2 id="sorting-and-counting">Sorting and counting</h2>
+<p><a href="examples/ch09_sort.s"><code>examples/ch09_sort.s</code></a> has 128 values, sorts them and counts them, and the processor does none of it.</p>
+<figure class="guide-shot"><img src="images/sort.png" alt="Red bars in disorder, blue ones in order, and yellow ones that say how many" loading="lazy"></figure>
+<ul><li><strong>Sort</strong> (<code>$C</code>) puts a rectangle's pixels in order, the smallest first <em>(chosen)</em>, where they are. With <code>$D</code>, B's pixels go wherever A's do, so a list of things can be sorted by a list of depths.</li><li><strong>Tally</strong> (<code>$B</code>) reads A and writes two longwords to D for each run of the same pixel: the pixel, and how many.</li></ul>
+<p>One after the other makes a histogram. That's the first half of choosing 256 colours for a picture.</p>
+<p>The sort goes through the list again and again, taking one more to its place each time. So twice as many take four times as long. It's right for a few hundred.</p>
+<h2 id="one-blit-after-another">One blit after another</h2>
+<p>A game's frame is dozens of blits, and a processor that waits for each has no time for the game. Let the copper do it. Put them in a list, and have the blitter's end start the next:</p>
+<div class="code-block"><pre><code>.blit:	lea	32(a0),a1
+	CLONG	COPBLITLC,a1		; go on here when this one's done
+	CLONG	BLTDORGX,d0
+	CLONG	BLTFUNCX,d1		; start it
+	CLONG	COPRET,#0		; back to the picture's list till then</code></pre></div>
+<p>It's started by writing its address to <code>COPBLITLC</code>, and then <code>COINTREW</code>: bit 0 lets the blitter's end start the copper, and bit 16 asks for that now.</p>
+<div class="code-block"><pre><code>	move.l	#Blits,COPBLITLC(a5)
+	move.l	#$00010001,COINTREW(a5)</code></pre></div>
+<p><a href="examples/ch09_chain.s"><code>examples/ch09_chain.s</code></a> has 24 balls, wiped and drawn every frame that way: 48 blits.</p>
+<figure class="guide-shot"><img src="images/chain.png" alt="Balls in a loop" loading="lazy"></figure>
+<p><strong>To know when it's all done, don't look at the blitter's busy bit.</strong> Between two blits it isn't busy either. End the list with a write to <code>GENERALW</code>, a register that does nothing but hold a longword, and look for that in <code>GENERALR</code>.</p>
+<h2 id="who-goes-first">Who goes first</h2>
+<p><code>PROPRI</code> and <code>BLTPRI</code> in <code>DMACONX</code> decide when the processor and the blitter both want the bus: the one that's named goes first, and with neither they take turns. <code>start.i</code> leaves it as the machine has it, with the processor first. Set <strong>BBRSTENX</strong> in any case. It lets the blitter use bursts of four longwords, and it's twice as fast.</p>
+<p>---</p>
+        <nav class="pager" aria-label="Back and next">
+<a class="pager-back" href="08-the-copper.html"><span>Back</span>8. The copper</a>
+<a class="pager-next" href="10-sprites-and-the-overlay.html"><span>Next</span>10. Sprites and the overlay</a>
+        </nav>
+      </div>
+    </div>
+  </main>
+
+  <footer class="bottom">
+    <div class="wrap bottom-inner">
+      <p><img src="../images/icon.png" alt="" width="20" height="20"> The AAA Programming Manual is CC0: copy it, change it, use it for anything. Limoniter is free software under the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>.</p>
+      <p><a href="../index.html#name">Why is it called Limoniter?</a> · <a href="https://github.com/jolyonralph/limoniter">GitHub</a> · <a href="../features.html">Full feature list</a> · <a href="../formats.html">File formats</a> · <a href="../whats-new.html">What's new</a> · <a href="../compare.html">How it compares</a></p>
+    </div>
+  </footer>
+
+  <dialog class="lightbox" aria-label="Screenshot">
+    <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    <img alt="">
+  </dialog>
+</body>
+</html>

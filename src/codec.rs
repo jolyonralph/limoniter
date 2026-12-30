@@ -1332,7 +1332,12 @@ pub fn write_file(path: &Path, data: &[u8]) -> std::io::Result<()> {
     let mut temp_name = path.as_os_str().to_owned();
     temp_name.push(".limoniter-tmp");
     let temp = PathBuf::from(temp_name);
+    // A disk of ours is still ours when it's saved again, though it's another file by then.
+    let ours = crate::own_disks::is_image(path) && crate::own_disks::is_ours(path);
     let result = write_and_check(&temp, data).and_then(|()| fs::rename(&temp, path));
+    if ours && result.is_ok() {
+        crate::own_disks::add(path);
+    }
     if result.is_err() {
         let _ = fs::remove_file(&temp);
     }

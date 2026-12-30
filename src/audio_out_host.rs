@@ -125,7 +125,7 @@ impl Limoniter {
         let name = self.docs[self.active].name();
         let stem = std::path::Path::new(&name).file_stem().map_or_else(|| name.clone(), |s| s.to_string_lossy().into_owned());
         let stem = stem.strip_prefix("mod.").map(str::to_string).unwrap_or(stem);
-        let bytes = Arc::new(self.front_bytes());
+        let bytes = Arc::new(self.front_song());
         self.show_audio_out(convert, name, stem, bytes, silenced, chip, None);
     }
 
@@ -169,7 +169,7 @@ impl Limoniter {
         let stem = std::path::Path::new(&name).file_stem().map_or_else(|| name.clone(), |s| s.to_string_lossy().into_owned());
         let mut settings = Settings { format: Format::from_key(format).unwrap_or(Format::Wav), ..Settings::default() };
         settings.fix();
-        let made = crate::music_export::render_for(&self.front_bytes(), &name, &[], None, settings.length).and_then(|frames| ao::encode(&frames, crate::music_export::RATE, &settings));
+        let made = crate::music_export::render_for(&self.front_song(), &name, &[], None, settings.length).and_then(|frames| ao::encode(&frames, crate::music_export::RATE, &settings));
         if let Ok(encoded) = made {
             self.open_bytes_as_new(&format!("{stem}.{}", settings.ending()), encoded.bytes);
         }

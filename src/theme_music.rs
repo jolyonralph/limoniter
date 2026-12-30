@@ -6,21 +6,26 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 /// The endings of the files a theme's music can be made of.
-pub const ENDINGS: [&str; 17] = ["mp3", "ogg", "oga", "flac", "wav", "aif", "aiff", "aifc", "mod", "s3m", "xm", "it", "sid", "ym", "vgm", "vgz", "ay"];
+pub const ENDINGS: [&str; 25] = ["mp3", "ogg", "oga", "flac", "wav", "aif", "aiff", "aifc", "mod", "s3m", "xm", "it", "med", "mmd0", "mmd1", "mmd2", "mmd3", "sid", "ym", "vgm", "vgz", "ay", "mdat", "tfx", "tfmx"];
 
 /// Whether a file's name says it's music a theme can play.
 pub fn is_music_file(path: &Path) -> bool {
-    path.extension().and_then(|e| e.to_str()).is_some_and(|e| ENDINGS.contains(&e.to_ascii_lowercase().as_str()))
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| ENDINGS.contains(&e.to_ascii_lowercase().as_str())) || is_tfmx(path)
 }
 
 /// Whether a file is a tracker module, which is played by Limoniter's own player and kept at an order and a row.
 pub fn is_module(path: &Path) -> bool {
-    path.extension().and_then(|e| e.to_str()).is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "mod" | "s3m" | "xm" | "it"))
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "mod" | "s3m" | "xm" | "it" | "med" | "mmd0" | "mmd1" | "mmd2" | "mmd3"))
 }
 
-/// Whether a file is chip music (SID, YM, VGM, VGZ or AY), played by Limoniter's own chip players.
+/// Whether a file is chip music (SID, YM, VGM, VGZ, AY or TFMX), played by Limoniter's own chip players.
 pub fn is_chip(path: &Path) -> bool {
-    path.extension().and_then(|e| e.to_str()).is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "sid" | "ym" | "vgm" | "vgz" | "ay"))
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "sid" | "ym" | "vgm" | "vgz" | "ay")) || is_tfmx(path)
+}
+
+/// Whether a file is a TFMX song, by its name: `mdat.` and then the song's, usually, with its samples in another.
+fn is_tfmx(path: &Path) -> bool {
+    path.file_name().is_some_and(|name| crate::chiptune::tfmx::named_as_music(&name.to_string_lossy()))
 }
 
 /// The music files in a folder, sorted by name (not going into folders inside it).

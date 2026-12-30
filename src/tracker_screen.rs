@@ -84,6 +84,10 @@ pub enum Act {
     Save,
     SaveAs,
     Convert,
+    /// The AAA Amiga's box: channels, rates and the export.
+    Aaa,
+    /// The instrument's program, in a song for that.
+    Program,
     PianoRoll,
     LoadSample,
     RestoreSample,
@@ -115,6 +119,8 @@ pub enum MenuAct {
     Save,
     SaveAs,
     Convert,
+    Aaa,
+    Program,
     PianoRoll,
     LoadSample,
     RestoreSample,
@@ -148,6 +154,8 @@ impl MenuAct {
             MenuAct::Save => tr("Save"),
             MenuAct::SaveAs => tr("Save as"),
             MenuAct::Convert => tr("Convert to another machine"),
+            MenuAct::Aaa => tr("AAA Amiga: channels, rates and export"),
+            MenuAct::Program => tr("Instrument program"),
             MenuAct::PianoRoll => tr("Open in the piano roll"),
             MenuAct::LoadSample => tr("Load a sample"),
             MenuAct::RestoreSample => tr("Restore to 16-bit"),
@@ -162,7 +170,7 @@ impl MenuAct {
 }
 
 const EDIT_MENU: [MenuAct; 18] = [MenuAct::Copy, MenuAct::Cut, MenuAct::Paste, MenuAct::Mark, MenuAct::ClearBlock, MenuAct::Up(1), MenuAct::Down(1), MenuAct::Up(12), MenuAct::Down(12), MenuAct::ClonePattern, MenuAct::NewPattern, MenuAct::InsertPosition, MenuAct::DeletePosition, MenuAct::Longer, MenuAct::Shorter, MenuAct::Undo, MenuAct::Redo, MenuAct::MidiKeyboard];
-const DISK_MENU: [MenuAct; 17] = [MenuAct::Save, MenuAct::SaveAs, MenuAct::Convert, MenuAct::PianoRoll, MenuAct::LoadSample, MenuAct::FromSynth, MenuAct::RestoreSample, MenuAct::ClearSample, MenuAct::SaveSampleWav, MenuAct::Sound(SoundCmd::TrackerEdit), MenuAct::Sound(SoundCmd::TrackerNewEmpty), MenuAct::Sound(SoundCmd::TrackerNewFile), MenuAct::Sound(SoundCmd::TrackerNewRecord), MenuAct::Sound(SoundCmd::TrackerFromLibrary), MenuAct::Sound(SoundCmd::TrackerToLibrary), MenuAct::Sound(SoundCmd::TrackerAllToLibrary), MenuAct::Sound(SoundCmd::Library)];
+const DISK_MENU: [MenuAct; 19] = [MenuAct::Save, MenuAct::SaveAs, MenuAct::Convert, MenuAct::Aaa, MenuAct::Program, MenuAct::PianoRoll, MenuAct::LoadSample, MenuAct::FromSynth, MenuAct::RestoreSample, MenuAct::ClearSample, MenuAct::SaveSampleWav, MenuAct::Sound(SoundCmd::TrackerEdit), MenuAct::Sound(SoundCmd::TrackerNewEmpty), MenuAct::Sound(SoundCmd::TrackerNewFile), MenuAct::Sound(SoundCmd::TrackerNewRecord), MenuAct::Sound(SoundCmd::TrackerFromLibrary), MenuAct::Sound(SoundCmd::TrackerToLibrary), MenuAct::Sound(SoundCmd::TrackerAllToLibrary), MenuAct::Sound(SoundCmd::Library)];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Naming {
@@ -504,7 +512,11 @@ impl TrackerTab {
                 self.editor.goto(at, 0, self.editor.channel, self.editor.field);
             }
             Btn::EditOp => self.menu = Some((btn, EDIT_MENU.to_vec())),
-            Btn::DiskOp => self.menu = Some((btn, DISK_MENU.to_vec())),
+            Btn::DiskOp => {
+                // The AAA Amiga's boxes are for its own songs.
+                let aaa = self.editor.module.aaa.is_some();
+                self.menu = Some((btn, DISK_MENU.into_iter().filter(|&act| aaa || !matches!(act, MenuAct::Aaa | MenuAct::Program)).collect()));
+            }
             Btn::Sampler => self.sampler = !self.sampler,
         }
     }
@@ -540,6 +552,8 @@ impl TrackerTab {
             MenuAct::Save => self.acts.push(Act::Save),
             MenuAct::SaveAs => self.acts.push(Act::SaveAs),
             MenuAct::Convert => self.acts.push(Act::Convert),
+            MenuAct::Aaa => self.acts.push(Act::Aaa),
+            MenuAct::Program => self.acts.push(Act::Program),
             MenuAct::PianoRoll => self.acts.push(Act::PianoRoll),
             MenuAct::LoadSample => self.acts.push(Act::LoadSample),
             MenuAct::RestoreSample => self.acts.push(Act::RestoreSample),

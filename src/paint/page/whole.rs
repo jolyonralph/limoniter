@@ -8,14 +8,14 @@ pub struct WholeSnap {
     pub width: usize,
     pub height: usize,
     pub layers: Vec<Layer>,
-    pub ham_values: Option<Vec<u8>>,
+    pub ham_values: Option<Vec<u16>>,
     pub flash: Vec<bool>,
     pub cell_attrs: Vec<Option<super::CellAttr>>,
 }
 
 impl WholeSnap {
     pub(super) fn bytes(&self) -> usize {
-        self.layers.iter().map(Layer::bytes).sum::<usize>() + self.ham_values.as_ref().map_or(0, Vec::len) + self.flash.len() + self.cell_attrs.len() * 4 + 64
+        self.layers.iter().map(Layer::bytes).sum::<usize>() + self.ham_values.as_ref().map_or(0, |v| v.len() * 2) + self.flash.len() + self.cell_attrs.len() * 4 + 64
     }
 }
 

@@ -117,8 +117,8 @@ fn through(song: &Arc<Song>) -> Gone {
             }
         }
         player.process_tick();
-        change(&mut gone.tempos, at, (player.speed, player.tempo));
-        let seconds = TICK_SECONDS / f64::from(player.tempo);
+        change(&mut gone.tempos, at, (player.speed, player.tempo.round() as u32));
+        let seconds = TICK_SECONDS / player.tempo;
         for struck in std::mem::take(player.struck.get_or_insert_default()) {
             let c = struck.channel;
             if let Some(mut old) = open[c].take() {

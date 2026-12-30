@@ -153,6 +153,8 @@ impl NewKind {
             Self::new("68000 assembler", "s", "utf-8", line, "Assembly 680x0", Program::None, "start:  clr.w -(sp)\n        trap #1             ; back to the desktop"),
             Self::new("Amiga demo (68000, How To Code v8)", "s", "utf-8", line, "Assembly 680x0", Program::None, &crate::howtocode::single_file_demo()),
             Self::new("Amiga copper only (68000)", "s", "utf-8", line, "Assembly 680x0", Program::None, crate::amiga_starters::COPPER),
+            Self::new("Amiga AAA boing ball (68030)", "s", "utf-8", line, "Assembly 680x0", Program::None, crate::amiga_starters::AAA_BOING),
+            Self::new("Amiga OS benchmark (68000)", "s", "utf-8", line, "Assembly 680x0", Program::None, crate::amiga_starters::BENCH),
             Self::new("Atari ST demo (68000)", "s", "utf-8", line, "Assembly 680x0", Program::None, crate::st_starters::ST_DEMO),
             Self::new("Atari STE demo (68000)", "s", "utf-8", line, "Assembly 680x0", Program::None, crate::st_starters::STE_DEMO),
             Self::new("C64 demo (6502)", "a65", "utf-8", line, "Assembly 6502", Program::None, crate::c64_starters::DEMO),
@@ -297,7 +299,7 @@ impl NewKind {
             "Apple II"
         } else if starts("Commodore 64") || starts("C64") {
             "Commodore"
-        } else if starts("Amiga demo") || starts("Amiga copper") {
+        } else if starts("Amiga demo") || starts("Amiga copper") || starts("Amiga AAA") || starts("Amiga OS benchmark") {
             "Amiga"
         } else if starts("Atari") {
             "Atari"

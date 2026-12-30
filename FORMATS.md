@@ -202,6 +202,8 @@ Music and sound files open with everything the file says about itself beside the
 | Scream Tracker 3 module | `.s3m` | ✓ | hex | 8- and 16-bit samples, ST3's shared effect memory and fast volume slides; AdLib channels aren't played. |
 | FastTracker 2 module | `.xm` | ✓ | hex | Instruments with volume and panning envelopes, fadeout, linear or Amiga pitch, and the volume column's effects; instruments' automatic vibrato isn't played. |
 | Impulse Tracker module | `.it` | ◐ | hex | Instruments, envelopes, new note actions, surround and IT 2.14 and 2.15 compressed samples; the overall level can differ from Impulse Tracker's, and filters, pitch envelopes and sample vibrato aren't played. |
+| OctaMED song | `.med`, `.mmd0` to `.mmd3` | ◐ | hex | MMD0 to MMD3: sampled, octave, 16-bit, synth and hybrid instruments, sections and echo. Known by its first bytes, whatever its name. Stereo samples are played as one; packed samples, MIDI and plug-in instruments and MED's older formats (before MMD0) aren't read, nor a file's songs after the first. |
+| TFMX song | `mdat.*` with `smpl.*`, `.mdat`, `.tfx`, `.tfmx` | ◐ | hex | The music half and the samples beside it, or both in one file (`TFHD`); PowerPacked files are unpacked. TFMX 1.5 and Pro, with songs for seven voices. Known by its first bytes or its name. A seven-voice song's four mixed voices play cleaner than the Amiga mixed them. |
 | MP3 | `.mp3`, `.mp2` | ✓ | hex | MPEG audio layers 1, 2 and 3, with their ID3 tags. |
 | WAV | `.wav` | ✓ | hex | PCM of any size, float, and IMA and Microsoft ADPCM. |
 | FLAC | `.flac` | ✓ | hex | With its tags. |
@@ -303,6 +305,7 @@ Snapshots open as their BASIC program, screen and memory.
 |---|---|---|---|---|---|
 | ZX Spectrum Z80 snapshot | `.z80` | ✓ | ✗ | directory | BASIC, screen and memory; disassembled from the saved PC. |
 | ZX Spectrum SNA snapshot | `.sna` | ✓ | ◐ | directory | 48K and 128K; written only by the Z80 assembler's SAVESNA. |
+| Built-in Amiga saved state | `.amigastate` | ✓ | ✓ | hex | From the built-in Amiga's **State** menu, which loads them: the whole machine and its floppies, packed (deflate). Only the version of Limoniter that saved one is sure to read it. |
 
 ## Cartridges and ROMs
 

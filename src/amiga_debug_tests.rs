@@ -29,6 +29,13 @@ value:\tdc.l\t$12345678
 /// Where the made-up Amiga loads the program's two hunks.
 pub const BASES: [u32; 2] = [0x00C0_1000, 0x00C2_0040];
 
+/// A program assembled, and its executable.
+pub fn built(source: &str) -> (crate::asm::Assembly, Vec<u8>) {
+    let (assembly, file) = crate::asm::hunk::assemble_executable(std::path::Path::new("t.s"), source, &|path| if path.ends_with("t.dsp") { Ok(b"r1 = (short)1\nagain: r1 = r1 + 1\nr2 = r1 + 2\ngoto again\nnop\n".to_vec()) } else { Err("no".into()) }, false, &crate::asm::Options::default());
+    assert!(assembly.ok(), "{:?}", assembly.problems);
+    (assembly, file.expect("it's made"))
+}
+
 pub fn assembled() -> crate::asm::Assembly {
     let (assembly, file) = crate::asm::hunk::assemble_executable(std::path::Path::new("t.s"), SOURCE, &|_| Err(crate::i18n::tr("no").into()), false, &crate::asm::Options::default());
     assert!(assembly.ok() && file.is_some(), "{:?}", assembly.problems);

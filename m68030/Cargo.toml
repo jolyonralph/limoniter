@@ -1,0 +1,11 @@
+[package]
+name = "limoniter-m68030"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "The Motorola 68030, 68EC030 and 68040, with their caches, MMUs and FPUs, for Limoniter's Amigas."
+
+[dependencies]
+limoniter-kept = { path = "../kept" }
+limoniter-m68000 = { path = "../m68000" }

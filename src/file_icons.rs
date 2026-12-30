@@ -82,6 +82,9 @@ pub fn badge(name: &str) -> (&'static str, Color32) {
     let lower = name.to_lowercase();
     let ending = lower.rsplit_once('.').map_or("", |(_, e)| e);
     let rgb = |r, g, b| Color32::from_rgb(r, g, b);
+    if crate::chiptune::tfmx::named_as_music(name) {
+        return ("\u{266A}", rgb(0xef, 0x53, 0x50));
+    }
     match (lower.as_str(), ending) {
         ("makefile" | "gnumakefile", _) | (_, "mk") => ("MK", rgb(0x6d, 0x82, 0x86)),
         ("dockerfile", _) => ("DK", rgb(0x24, 0x96, 0xed)),
@@ -118,7 +121,7 @@ pub fn badge(name: &str) -> (&'static str, Color32) {
         (_, "sql") => ("SQL", rgb(0xe3, 0x8c, 0x00)),
         (_, "svg") => ("SVG", rgb(0xff, 0xb1, 0x3b)),
         (_, "png" | "jpg" | "jpeg" | "gif" | "bmp" | "webp" | "ico" | "iff" | "ilbm" | "pcx") => ("IMG", rgb(0x26, 0xa6, 0x9a)),
-        (_, "wav" | "mp3" | "ogg" | "flac" | "mod" | "xm" | "s3m" | "it" | "sid" | "ym" | "sndh" | "limfm" | "limsong") => ("\u{266A}", rgb(0xef, 0x53, 0x50)),
+        (_, "wav" | "mp3" | "ogg" | "flac" | "mod" | "xm" | "a8m" | "s3m" | "it" | "med" | "mmd0" | "mmd1" | "mmd2" | "mmd3" | "sid" | "ym" | "sndh" | "mdat" | "tfx" | "tfmx" | "limfm" | "limsong") => ("\u{266A}", rgb(0xef, 0x53, 0x50)),
         (_, "s" | "asm" | "a65" | "a" | "z80" | "i" | "inc" | "x68") => ("ASM", rgb(0x6e, 0x4c, 0x13)),
         (_, "bas" | "bbc" | "prg" | "tap" | "tzx") => ("BAS", rgb(0x5c, 0x6b, 0xc0)),
         (_, "e") => ("E", rgb(0xd0, 0x5c, 0x1e)),

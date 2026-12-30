@@ -102,6 +102,11 @@ pub fn decode(bytes: &[u8]) -> Result<Picture, String> {
                 picture.set(i % width, i / width, c);
             }
         }
+        Pixels::Ham10(_) => {
+            for (i, c) in ilbm.colours().unwrap_or_default().into_iter().enumerate() {
+                picture.set(i % width, i / width, c);
+            }
+        }
         Pixels::Indexed(values) => {
             render(values, &palette, mode, width, &mut picture.rgba);
             let ranges: Vec<Range> = cycle_ranges.iter().map(|&(low, high, steps_per_second, reverse)| Range { low, high, steps_per_second, reverse }).collect();

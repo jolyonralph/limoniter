@@ -4095,7 +4095,7 @@ dependencies = [
 
 [[package]]
 name = "limoniter"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "aes-gcm 0.10.3",
  "arboard",
@@ -4120,6 +4120,11 @@ dependencies = [
  "iroh-relay",
  "jpeg-encoder",
  "keyring",
+ "limoniter-amiga",
+ "limoniter-dsp3210",
+ "limoniter-kept",
+ "limoniter-m68000",
+ "limoniter-m68030",
  "limoniter-macros",
  "limoniter-relay",
  "lzfse_rust",
@@ -4177,12 +4182,51 @@ dependencies = [
 ]
 
 [[package]]
+name = "limoniter-amiga"
+version = "0.1.0"
+dependencies = [
+ "limoniter-dsp3210",
+ "limoniter-kept",
+ "limoniter-m68000",
+ "limoniter-m68030",
+]
+
+[[package]]
+name = "limoniter-dsp3210"
+version = "0.1.0"
+dependencies = [
+ "limoniter-kept",
+]
+
+[[package]]
+name = "limoniter-kept"
+version = "0.1.0"
+dependencies = [
+ "limoniter-macros",
+]
+
+[[package]]
+name = "limoniter-m68000"
+version = "0.1.0"
+dependencies = [
+ "limoniter-kept",
+]
+
+[[package]]
+name = "limoniter-m68030"
+version = "0.1.0"
+dependencies = [
+ "limoniter-kept",
+ "limoniter-m68000",
+]
+
+[[package]]
 name = "limoniter-macros"
 version = "0.1.0"
 
 [[package]]
 name = "limoniter-relay"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "blake3",
  "bytes",

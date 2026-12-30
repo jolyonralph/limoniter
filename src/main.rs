@@ -1,6 +1,7 @@
 // A window with no console behind it, in the version people actually run.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod aaa_manual;
 mod about_demo;
 mod acorn_common;
 mod acorn_roms;
@@ -28,6 +29,8 @@ mod ghost;
 mod ghost_next;
 mod ghost_settings;
 mod ghost_view;
+mod amiga_machine;
+mod kickstart33;
 mod amiga_bootblock_get;
 mod image_replace;
 mod amiga_bootblock_id;
@@ -45,7 +48,9 @@ mod amiga_bootdisk_ui;
 mod amiga_copper;
 mod asm_tests;
 mod raster_designer;
+mod amiga_aaa_hw;
 mod amiga_debug;
+mod amiga_own_debug;
 mod amiga_hw;
 mod amiga_icon;
 mod amiga_vamos;
@@ -100,6 +105,9 @@ mod clip_bar;
 mod clipboards;
 mod charset;
 mod lfont;
+mod floppy_drives;
+mod cd_drive;
+mod own_disks;
 mod font_sheet;
 mod font_map;
 mod font_files;
@@ -196,6 +204,7 @@ mod slack_settings;
 mod pc_starters;
 mod machine_settings;
 mod machine_store;
+mod disk_take;
 mod hard_disk;
 mod machine_choice;
 mod machine_launch;
@@ -248,6 +257,7 @@ mod menus_moved;
 mod project_prefs;
 mod project_tabs;
 mod popout;
+mod full_screen;
 mod project_bar;
 mod own_tags;
 mod reformat;
@@ -764,11 +774,12 @@ mod roll;
 mod tracker;
 mod trse;
 mod rgc_basic;
-// The 68000 for any machine: the Mac uses most of it, and those to come the rest.
-#[allow(dead_code)]
-mod m68000_cpu;
+// The 68000, a library of its own, for the Mac and for the Amiga.
+use limoniter_m68000 as m68000_cpu;
+use limoniter_m68030 as m68030_cpu;
 mod m68k_disasm;
 mod m68k_timing;
+mod mac_drive;
 mod mac_machine;
 mod mac_roms;
 mod atari2600;

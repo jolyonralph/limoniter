@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>2. The machine · The AAA Programming Manual</title>
+  <meta name="description" content="2. The machine">
+  <link rel="canonical" href="https://limoniter.com/aaa-manual/02-the-machine.html">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://limoniter.com/aaa-manual/02-the-machine.html">
+  <meta property="og:site_name" content="Limoniter">
+  <meta property="og:title" content="2. The machine · The AAA Programming Manual">
+  <meta property="og:description" content="2. The machine">
+  <meta property="og:image" content="https://limoniter.com/images/social.png">
+  <link rel="icon" type="image/png" href="../images/icon.png">
+  <link rel="stylesheet" href="../css/style.css">
+  <script src="../js/main.js" defer></script>
+</head>
+<body>
+  <!-- Made from data/aaa-manual/02-the-machine.md by tools/make-howtocode.py. Change that file, not this one. -->
+  <a class="skip" href="#main">Skip to the content</a>
+
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="../index.html">
+        <img src="../images/icon.png" alt="" width="32" height="32">
+        <span>Limoniter</span>
+      </a>
+      <button class="menu-button" aria-expanded="false" aria-controls="nav">Menu</button>
+      <nav id="nav" class="nav">
+        <a href="../index.html#ide">IDE</a>
+        <a href="../index.html#features">Everyday work</a>
+        <a href="../index.html#retro">Older computers</a>
+        <a href="../index.html#machines">Machines</a>
+        <a href="../index.html#send">Send to device</a>
+        <a href="../index.html#screens">Screenshots</a>
+        <a href="../index.html#get">Download</a>
+        <a href="../whats-new.html">What's new</a>
+        <a href="index.html">Guide</a>
+        <a href="https://github.com/jolyonralph/limoniter" class="nav-github">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="section article guide">
+    <div class="wrap guide-layout">
+      <nav class="guide-pages" aria-label="The guide">
+        <p class="guide-pages-title">The AAA Programming Manual</p>
+        <ol>
+<li><a href="index.html">The AAA Programming Manual</a></li>
+<li><a href="01-introduction.html">1. Introduction</a></li>
+<li><a href="02-the-machine.html" aria-current="page">2. The machine</a></li>
+<li><a href="03-a-first-program.html">3. A first program, with the system</a></li>
+<li><a href="04-drawing-and-pixels.html">4. Drawing and pixels</a></li>
+<li><a href="05-programs-for-every-amiga.html">5. Programs for every Amiga</a></li>
+<li><a href="06-taking-the-hardware.html">6. Taking the hardware</a></li>
+<li><a href="07-the-display.html">7. The display</a></li>
+<li><a href="08-the-copper.html">8. The copper</a></li>
+<li><a href="09-the-blitter.html">9. The blitter</a></li>
+<li><a href="10-sprites-and-the-overlay.html">10. Sprites and the overlay</a></li>
+<li><a href="11-sound.html">11. Sound</a></li>
+<li><a href="12-genlock.html">12. Genlock</a></li>
+<li><a href="13-discs-and-disks.html">13. Discs and disks</a></li>
+<li><a href="14-the-dsp.html">14. The DSP3210</a></li>
+<li><a href="15-speed-and-timing.html">15. Speed and timing</a></li>
+<li><a href="16-converting-aa-games-and-demos.html">16. Converting AA games and demos</a></li>
+<li><a href="17-registers.html">17. Index of registers</a></li>
+<li><a href="18-calls.html">18. Index of calls</a></li>
+<li><a href="19-what-isnt-certain.html">19. What isn&#x27;t certain</a></li>
+        </ol>
+      </nav>
+      <div class="guide-page">
+        <p class="back"><a href="../index.html">‹ Limoniter</a></p>
+        <h1>2. The machine</h1>
+        <div class="article-lead">
+
+        </div>
+<nav class="contents" aria-label="On this page">
+<ul>
+<li><a href="#the-four-chips">The four chips</a></li>
+<li><a href="#the-two-machines">The two machines</a></li>
+<li><a href="#memory">Memory</a></li>
+<li><a href="#registers">Registers</a></li>
+<li><a href="#is-this-an-aaa-machine">Is this an AAA machine?</a></li>
+</ul>
+</nav>
+<h2 id="the-four-chips">The four chips</h2>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Chip</th>
+<th scope="col">What it does</th>
+<th scope="col">On older machines</th>
+</tr></thead><tbody>
+<tr>
+<th scope="row"><strong>Andrea</strong></th>
+<td>The bus, the beam, the copper and the blitter</td>
+<td>Agnus, Alice</td>
+</tr>
+<tr>
+<th scope="row"><strong>Linda</strong></th>
+<td>Holds a whole line of the picture and unpacks its pixels</td>
+<td>nothing</td>
+</tr>
+<tr>
+<th scope="row"><strong>Monica</strong></th>
+<td>Colours, sprites and playfields</td>
+<td>Denise, Lisa</td>
+</tr>
+<tr>
+<th scope="row"><strong>Mary</strong></th>
+<td>Sound, disks, serial ports, interrupts, joysticks</td>
+<td>Paula</td>
+</tr>
+</tbody></table></div>
+<p>Linda explains most of what's different. An older Amiga fetches the picture as it shows it, all the way along each line. An AAA one fetches a line early, in one go, into Linda, and shows it from there. So the picture's fetch is out of the way quickly. But nothing that you change halfway along a line can change that line, except a colour.</p>
+<h2 id="the-two-machines">The two machines</h2>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col"></th>
+<th scope="col">AAA Amiga</th>
+<th scope="col">Amiga 5000</th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">Processor</th>
+<td>68EC030, 25 MHz</td>
+<td>68040, 33 MHz</td>
+</tr>
+<tr>
+<th scope="row">Video RAM</th>
+<td>4 MB</td>
+<td>4 MB</td>
+</tr>
+<tr>
+<th scope="row">Fast RAM</th>
+<td>4 MB</td>
+<td>8 MB</td>
+</tr>
+<tr>
+<th scope="row">DSP</th>
+<td>none</td>
+<td>DSP3210, 50 MHz</td>
+</tr>
+<tr>
+<th scope="row">Floppy, CD</th>
+<td>high density, double speed</td>
+<td>the same</td>
+</tr>
+</tbody></table></div>
+<p>The first is the cheaper machine Commodore had in mind. The second is ours: the most a high-end one might have been. An accelerator can be put in either, a 68060 too. So find out what you have, and don't count cycles.</p>
+<p>A 68EC030 has no MMU and no FPU.</p>
+<h2 id="memory">Memory</h2>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Address</th>
+<th scope="col">What's there</th>
+</tr></thead><tbody>
+<tr>
+<th scope="row"><code>$00000000</code>–<code>$003FFFFF</code></th>
+<td>Video RAM. The chips can only see this. <code>MEMF_CHIP</code></td>
+</tr>
+<tr>
+<th scope="row"><code>$00BFD000</code>, <code>$00BFE001</code></th>
+<td>The two CIAs, as ever</td>
+</tr>
+<tr>
+<th scope="row"><code>$00D80000</code>–<code>$00D800FF</code></th>
+<td>The hard disk's port</td>
+</tr>
+<tr>
+<th scope="row"><code>$00D80100</code>–<code>$00D801FF</code></th>
+<td>The CD-ROM drive's port</td>
+</tr>
+<tr>
+<th scope="row"><code>$00DD005C</code>, <code>$00DD0080</code></th>
+<td>The DSP's (Amiga 5000)</td>
+</tr>
+<tr>
+<th scope="row"><code>$00DFF000</code>–<code>$00DFFFFF</code></th>
+<td>The chips' registers: <code>$1000</code> bytes of them now, not <code>$200</code></td>
+</tr>
+<tr>
+<th scope="row"><code>$00E00000</code>, <code>$00F80000</code></th>
+<td>The two halves of a megabyte of ROM</td>
+</tr>
+<tr>
+<th scope="row"><code>$07C00000</code>–<code>$07FFFFFF</code></th>
+<td>Fast RAM on the AAA Amiga. With 8 MB, as the Amiga 5000 has, it begins at <code>$07800000</code>, and with 16 MB at <code>$07000000</code></td>
+</tr>
+</tbody></table></div>
+<p>Fast RAM ends in the same place on both. Never use these addresses: ask <code>AllocMem</code>, or give your sections their kinds.</p>
+<div class="code-block"><pre><code>	SECTION	code,CODE		; anywhere, which is fast RAM if there's any
+	SECTION	pictures,BSS_C		; video RAM</code></pre></div>
+<p>Put only what the chips need in video RAM: pictures, samples, sprites and copper lists. Code and tables run faster out of fast RAM, and there they don't take the bus from the chips.</p>
+<p>There's no Ranger memory and none at <code>$00C00000</code>, so a program that looks there and assumes finds nothing.</p>
+<h2 id="registers">Registers</h2>
+<p>Those below <code>$200</code> are the old ones, a word each, and they do what ECS's did. Those from <code>$200</code> on are new and are <strong>longwords</strong>. Write them with <code>move.l</code>. A byte or a word written to one puts nothing useful in the rest of it.</p>
+<p>Many things have both. The sound channel, plane pointer or window you knew is still at its old address, and a wider one with the same name and an <code>X</code> after it is at a new address:</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Old</th>
+<th scope="col">New</th>
+<th scope="col"></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row"><code>DMACON</code> <code>$096</code></th>
+<td><code>DMACONX</code> <code>$290</code></td>
+<td>bit 31 sets or clears, where 15 did</td>
+</tr>
+<tr>
+<th scope="row"><code>INTENA</code> <code>$09A</code></th>
+<td><code>INTENAX</code> <code>$294</code></td>
+<td>the same</td>
+</tr>
+<tr>
+<th scope="row"><code>INTREQ</code> <code>$09C</code></th>
+<td><code>INTREQX</code> <code>$29C</code></td>
+<td>the same</td>
+</tr>
+<tr>
+<th scope="row"><code>COP1LCH</code> <code>$080</code></th>
+<td><code>COP1LCX</code> <code>$280</code></td>
+<td>a whole address at once</td>
+</tr>
+<tr>
+<th scope="row"><code>BPL1PTH</code> <code>$0E0</code></th>
+<td><code>BPL1PTX</code> <code>$3E0</code></td>
+<td></td>
+</tr>
+<tr>
+<th scope="row"><code>COLOR00</code> <code>$180</code></th>
+<td><code>COLORNW</code> <code>$C00</code></td>
+<td>24 bits, and 256 of them</td>
+</tr>
+</tbody></table></div>
+<p>They're two ways to the same place, not two places. Using the old one usually puts away whatever only the new one can say. So an old program that writes only the old ones gets the old behaviour, which is the point of having both.</p>
+<p><strong>Using both for one DMA channel is a mistake people make.</strong> The disk, sprites, copper and sounds 0 to 3 have an enable bit in each register: the old bit is for fetches of words, the new for longwords. Setting one puts the other away. Choose one for each channel and stay with it.</p>
+<h2 id="is-this-an-aaa-machine">Is this an AAA machine?</h2>
+<div class="code-block"><pre><code>	move.w	$DFF004,d0		; VPOSR
+	and.w	#$6000,d0
+	cmp.w	#$4000,d0
+	beq	ItIs</code></pre></div>
+<p>Bits 14 and 13 are 1 and 0 on AAA and on nothing else. <em>(Chosen, from what the document says of that register.)</em></p>
+<p>A program that goes by the system doesn't need this. It asks whether a screen mode is there: see <a href="05-programs-for-every-amiga.html">chapter 5</a>.</p>
+<p>Two others can be of use. <code>$DFF07C</code>, which says <code>$F8</code> in its lower byte for AA's Lisa, says <code>$F0</code> for Monica. And bit 4 of <code>POTINP</code> (<code>$DFF016</code>) is 1 for Mary, where Paula has 0.</p>
+<p>---</p>
+        <nav class="pager" aria-label="Back and next">
+<a class="pager-back" href="01-introduction.html"><span>Back</span>1. Introduction</a>
+<a class="pager-next" href="03-a-first-program.html"><span>Next</span>3. A first program, with the system</a>
+        </nav>
+      </div>
+    </div>
+  </main>
+
+  <footer class="bottom">
+    <div class="wrap bottom-inner">
+      <p><img src="../images/icon.png" alt="" width="20" height="20"> The AAA Programming Manual is CC0: copy it, change it, use it for anything. Limoniter is free software under the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>.</p>
+      <p><a href="../index.html#name">Why is it called Limoniter?</a> · <a href="https://github.com/jolyonralph/limoniter">GitHub</a> · <a href="../features.html">Full feature list</a> · <a href="../formats.html">File formats</a> · <a href="../whats-new.html">What's new</a> · <a href="../compare.html">How it compares</a></p>
+    </div>
+  </footer>
+
+  <dialog class="lightbox" aria-label="Screenshot">
+    <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    <img alt="">
+  </dialog>
+</body>
+</html>

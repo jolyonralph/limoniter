@@ -158,6 +158,11 @@ pub fn amiga_partition(bytes: Vec<u8>) -> Result<Box<dyn ImageWriter>, String> {
     Ok(Box::new(amiga::Adf::open_partition(bytes)?))
 }
 
+/// A Mac's HFS volume of this many sectors, empty: a hard disk's, as Initialize leaves one.
+pub fn mac_format(sectors: usize, label: &str) -> Vec<u8> {
+    hfs::format(sectors, label)
+}
+
 /// An AmigaDOS volume of `blocks` blocks, formatted and empty: a partition as the Amiga's Format leaves it.
 pub fn amiga_format(blocks: u32, label: &str, ffs: bool) -> Vec<u8> {
     amiga::format(blocks, label, ffs)

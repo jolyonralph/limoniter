@@ -22,7 +22,7 @@ pub fn render(bytes: &[u8], name: &str, silenced: &[bool]) -> Result<Vec<f32>, S
     if crate::chiptune::is_sndh(name) {
         return Err(crate::chiptune::sndh_says());
     }
-    if crate::chiptune::recognised(head, name) || crate::chiptune::is_vgm_or_ay(head, name) {
+    if crate::chiptune::recognised(head, name) || crate::chiptune::is_vgm_ay_or_tfmx(head, name) {
         crate::chiptune::use_kept_songlengths();
         return crate::chiptune::render_whole(bytes, name, None, Default::default(), RATE);
     }
@@ -65,7 +65,7 @@ pub fn render_for(bytes: &[u8], name: &str, silenced: &[bool], chip: Option<(usi
         return Ok(crate::midi_play::render(crate::midi_play::open(bytes, RATE, false)?, silenced, length, LONGEST));
     }
     let head = &bytes[..bytes.len().min(0x80)];
-    let chip_music = chip.is_some() || crate::chiptune::recognised(head, name) || crate::chiptune::is_vgm_or_ay(head, name);
+    let chip_music = chip.is_some() || crate::chiptune::recognised(head, name) || crate::chiptune::is_vgm_ay_or_tfmx(head, name);
     let mut out = if let Some((song, options)) = chip {
         crate::chiptune::use_kept_songlengths();
         crate::chiptune::render_whole(bytes, name, Some(song), options, RATE)?

@@ -4,12 +4,16 @@
 //! With no ROM chosen yet, it asks for one.
 //!
 //! Retro, Apple switches one on with no disk in front, in a tab of its own that the panel fills. That one has the floppies last
-//! put in it, and starts from its hard disk if there's a System on that.
+//! put in it, and starts from its hard disk if there's a System on that. A saved machine of that kind (Retro, Machines) has a
+//! tab of its own too, with its own model, memory, hard disks and settings, none of which the other shares.
 
 use super::run_host::{Session, SessionKind};
 use super::*;
 use crate::i18n::{tf, tr};
-use crate::mac_machine::{Floppy, HEIGHT, HardDisk, Mac, Model, WIDTH, hard_disk, keys};
+use crate::mac_roms::Chosen;
+use crate::machine_store::{Lock, Saved};
+use crate::mac_machine::v8::Monitor;
+use crate::mac_machine::{Floppy, HardDisk, Mac, Model, hard_disk, keys};
 use crate::running::{Machine, Runnable};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -21,13 +25,19 @@ pub(super) fn takes(run: &Runnable) -> Result<(), String> {
     if run.machine != Machine::Mac {
         return Err(tf!("The built-in Macintosh doesn't run {} programs.", run.machine.name()));
     }
-    if crate::classic_mac::is_hard_disk(&run.bytes) || Floppy::new(&run.bytes).is_some() {
+    if crate::classic_mac::is_hard_disk(&run.bytes) {
         return Ok(());
+    }
+    if let Some(floppy) = Floppy::new(&run.bytes) {
+        if floppy.mfm().is_none() || crate::mac_roms::chosen().models().iter().any(|m| m.takes(&floppy)) {
+            return Ok(());
+        }
+        return Err(tr("This is a 1.4 MB floppy, which of the built-in Macs only the LCs, the Classic II and the Color Classic have the drive for, and none of their ROMs has been chosen. Mini vMac runs those.").into());
     }
     if crate::classic_mac::is_volume(&run.bytes) {
         return Err(tr("The built-in Macintosh can't start this disk: it's a hard disk's volume by itself, without the driver and partitions a real one starts from. Mini vMac runs those.").into());
     }
-    Err(tr("The built-in Macintosh's drives take 400K and 800K floppies, and this is a 1.4 MB one. Mini vMac runs those.").into())
+    Err(tr("This isn't a Mac's floppy or hard disk that the built-in Macintosh can read.").into())
 }
 
 /// What's said beside a disk that's running in Mini vMac because the built-in Mac can't start it.
@@ -107,11 +117,13 @@ pub(super) struct Running {
     screen: egui::Rect,
     /// It's the one with a tab of its own, whose floppies are remembered.
     own_tab: bool,
+    /// The saved machine it is, and its lock. The last here, so that the lock goes once its disks are closed.
+    saved: Option<(Saved, Lock)>,
 }
 
 impl Running {
     fn new(machine: Box<Mac>) -> Running {
-        Running { machine, labels: [None, None], held: false, had_keys: false, wants_keys: false, kept_changes: 0, kept: Instant::now(), note: None, hard_disk_run: false, break_at: String::new(), screen: egui::Rect::NOTHING, own_tab: false }
+        Running { machine, labels: [None, None], held: false, had_keys: false, wants_keys: false, kept_changes: 0, kept: Instant::now(), note: None, hard_disk_run: false, break_at: String::new(), screen: egui::Rect::NOTHING, own_tab: false, saved: None }
     }
 
     /// What its control panel has set is written down, every so often while it runs and as it goes.
@@ -119,9 +131,13 @@ impl Running {
         let clock = &self.machine.board.clock;
         if clock.changes != self.kept_changes {
             self.kept_changes = clock.changes;
-            crate::mac_roms::keep_battery(self.machine.board.model, &clock.kept);
+            crate::mac_roms::keep_battery(self.machine.board.model, self.saved.as_ref().map(|(saved, _)| saved.folder.as_path()), &clock.kept);
         }
         self.kept = Instant::now();
+    }
+
+    fn its(&self) -> Option<&Saved> {
+        self.saved.as_ref().map(|(saved, _)| saved)
     }
 
     /// The floppy of a drive, in it or put out.
@@ -153,6 +169,70 @@ impl Drop for Running {
     }
 }
 
+/// What a saved machine has, or with none, what's been chosen for the one that isn't saved. The ROMs are the same for all.
+fn setup(saved: Option<&Saved>) -> Chosen {
+    let mut chosen = crate::mac_roms::chosen();
+    let Some(saved) = saved else { return chosen };
+    let file = |name: &str| saved.setting(name).filter(|f| !f.is_empty()).map(PathBuf::from);
+    chosen.model = Some(crate::machine_settings::mac_model(saved).unwrap_or(Model::Plus));
+    chosen.kilobytes = saved.setting("memory").and_then(|m| m.parse().ok());
+    chosen.screen = Monitor::ALL.into_iter().find(|m| saved.setting("screen") == Some(m.id()));
+    if let Some(rom) = saved.setting("rom").and_then(|r| u32::from_str_radix(r, 16).ok()) {
+        chosen.using = Some(rom);
+    }
+    chosen.hard_disk = None;
+    chosen.floppies = [file("floppy"), file("second-floppy")];
+    chosen
+}
+
+/// Changes that, and writes it down where it belongs.
+fn change(saved: Option<&Saved>, with: impl FnOnce(&mut Chosen)) {
+    let Some(saved) = saved else { return crate::mac_roms::change(with) };
+    let mut saved = saved.now();
+    let before = setup(Some(&saved));
+    let mut after = before.clone();
+    with(&mut after);
+    if let Some(model) = after.model.filter(|_| after.model != before.model) {
+        saved.set_setting("model", model.id());
+    }
+    if let Some(kilobytes) = after.kilobytes.filter(|_| after.kilobytes != before.kilobytes) {
+        saved.set_setting("memory", &kilobytes.to_string());
+    }
+    if let Some(screen) = after.screen.filter(|_| after.screen != before.screen) {
+        saved.set_setting("screen", screen.id());
+    }
+    if let Some(rom) = after.using.filter(|_| after.using != before.using) {
+        saved.set_setting("rom", &format!("{rom:08X}"));
+    }
+    for (n, name) in ["floppy", "second-floppy"].into_iter().enumerate() {
+        if after.floppies[n] != before.floppies[n] {
+            saved.set_setting(name, &after.floppies[n].as_ref().map(|f| f.display().to_string()).unwrap_or_default());
+        }
+    }
+    let _ = saved.save();
+}
+
+/// Puts its hard disks on its SCSI bus: whether one of them has a System to start from, and what's wrong.
+fn attach(machine: &mut Mac, saved: Option<&Saved>, chosen: &Chosen) -> (bool, Vec<String>) {
+    let paths = saved.map_or_else(|| chosen.hard_disk.iter().cloned().collect(), Saved::disk_paths);
+    let model = machine.board.model;
+    if !model.has_scsi() {
+        let words = tf!("A {} can't have a hard disk, so this machine's isn't in it. Its files are as they were.", model.name());
+        return (false, if saved.is_some() && !paths.is_empty() { vec![words] } else { Vec::new() });
+    }
+    let (mut starts_it, mut notes) = (false, Vec::new());
+    for (n, path) in paths.iter().enumerate() {
+        match open_hard_disk(path) {
+            Ok(mut disk) => {
+                starts_it |= hard_disk_starts(&mut disk);
+                machine.board.scsi.drives[n] = Some(disk);
+            }
+            Err(why) => notes.push(why),
+        }
+    }
+    (starts_it, notes)
+}
+
 /// The machine in the panel: switched on, or waiting for a ROM to be chosen.
 pub(super) enum MacRun {
     Running(Box<Running>),
@@ -160,31 +240,52 @@ pub(super) enum MacRun {
 }
 
 impl MacRun {
-    /// Switches it on with the disk in, if there's a ROM; or with no disk in front, as it was last set up.
-    fn start(run: Option<&Runnable>, path: Option<PathBuf>, speaker: Option<crate::speaker::Speaker>) -> Result<MacRun, String> {
-        match run {
-            Some(run) => MacRun::start_with(run, path, speaker),
-            None => MacRun::start_alone(speaker),
+    /// Lets go of the mouse and keys before it's drawn in another window.
+    pub(super) fn leave_window(&mut self, ctx: &Context) {
+        if let MacRun::Running(on) = self {
+            on.let_go(ctx);
         }
     }
 
-    fn start_alone(speaker: Option<crate::speaker::Speaker>) -> Result<MacRun, String> {
-        let chosen = crate::mac_roms::chosen();
+    pub(super) fn holds_mouse(&self) -> bool {
+        matches!(self, MacRun::Running(on) if on.held)
+    }
+
+    /// Switches it on with the disk in, if there's a ROM; or with no disk in front, as it was last set up.
+    fn start(run: Option<&Runnable>, path: Option<PathBuf>, saved: Option<&Saved>, speaker: Option<crate::speaker::Speaker>) -> Result<MacRun, String> {
+        let lock = saved.map(Lock::acquire).transpose()?;
+        if let Some(model) = saved.map(|s| crate::machine_settings::mac_model(s).unwrap_or(Model::Plus))
+            && crate::mac_roms::chosen().rom_for(model).is_none()
+        {
+            return Err(tf!("This machine is a {}, and its ROM hasn't been chosen.", model.name()));
+        }
+        let mut machine = match run {
+            Some(run) => MacRun::start_with(run, path, saved, speaker),
+            None => MacRun::start_alone(saved, speaker),
+        }?;
+        if let MacRun::Running(on) = &mut machine {
+            on.saved = saved.cloned().zip(lock);
+        }
+        Ok(machine)
+    }
+
+    /// Says a saved machine's window is still there.
+    pub(super) fn keep_lock(&mut self) {
+        if let MacRun::Running(on) = self
+            && let Some((_, lock)) = &mut on.saved
+        {
+            lock.keep();
+        }
+    }
+
+    fn start_alone(saved: Option<&Saved>, speaker: Option<crate::speaker::Speaker>) -> Result<MacRun, String> {
+        let chosen = setup(saved);
         let Some((model, rom)) = chosen.model().and_then(|m| Some((m, chosen.rom_for(m)?))) else { return Ok(MacRun::NeedsRom) };
         let rom = crate::mac_roms::read(rom)?;
-        let mut on = Running::new(Box::new(Mac::new(model, &rom, chosen.memory(model), crate::mac_roms::battery(model), now(), speaker)));
+        let mut on = Running::new(Box::new(Mac::new(model, &rom, chosen.memory(model), crate::mac_roms::battery(model, saved.map(|s| s.folder.as_path())), now(), speaker)));
+        on.machine.board.plug_in(chosen.screen.unwrap_or_default());
         on.own_tab = true;
-        let mut notes = Vec::new();
-        let mut hard_disk_starts_it = false;
-        if let Some(path) = chosen.hard_disk.as_ref().filter(|_| model.has_scsi()) {
-            match open_hard_disk(path) {
-                Ok(mut disk) => {
-                    hard_disk_starts_it = hard_disk_starts(&mut disk);
-                    on.machine.board.scsi.drives[0] = Some(disk);
-                }
-                Err(why) => notes.push(why),
-            }
-        }
+        let (hard_disk_starts_it, mut notes) = attach(&mut on.machine, saved, &chosen);
         let mut can_start = hard_disk_starts_it;
         for (drive, path) in chosen.floppies.iter().enumerate() {
             let Some(path) = path else { continue };
@@ -205,6 +306,7 @@ impl MacRun {
         }
         if !can_start {
             notes.push(match model {
+                _ if on.machine.board.scsi.drives[0].is_some() && saved.is_some() => tr("Its hard disk has no System to start from yet. Put a System disk in with Disks, or drop one on its screen, and install the System on the hard disk or drag a System Folder to it. After that it starts by itself. A blank hard disk has to be initialized first, with Apple HD SC Setup."),
                 Model::Classic => tr("There's no disk in it to start from. A Classic has a System of its own in its ROM: press Start from its ROM, or hold Command, Option, X and O as it starts. Or put a System disk in with Disks, or drop one on its screen."),
                 _ => tr("There's no disk in it to start from, so it waits for one: put a System disk in with Disks, or drop one on its screen."),
             }.into());
@@ -213,29 +315,31 @@ impl MacRun {
         Ok(MacRun::Running(Box::new(on)))
     }
 
-    fn start_with(run: &Runnable, path: Option<PathBuf>, speaker: Option<crate::speaker::Speaker>) -> Result<MacRun, String> {
+    fn start_with(run: &Runnable, path: Option<PathBuf>, saved: Option<&Saved>, speaker: Option<crate::speaker::Speaker>) -> Result<MacRun, String> {
         takes(run)?;
-        let chosen = crate::mac_roms::chosen();
+        let chosen = setup(saved);
         let floppy = Floppy::new(&run.bytes);
         let Some(mut model) = chosen.model() else { return Ok(MacRun::NeedsRom) };
         // A disk with two sides, or a hard disk, needs a Mac that has the drives for it.
-        let needs = |m: Model| floppy.as_ref().map_or(m.has_scsi(), |f| f.sides == 1 || m.takes_800k());
+        let needs = |m: Model| floppy.as_ref().map_or(m.has_scsi(), |f| m.takes(f));
+        if !needs(model) && saved.is_some() {
+            return Err(match &floppy {
+                Some(floppy) if floppy.mfm().is_some() => tf!("{} is a 1.4 MB disk, and this machine is a {}, whose drives can't read those.", run.name, model.name()),
+                _ => tf!("{} is an 800K disk, and this machine is a {}, whose drives take 400K ones.", run.name, model.name()),
+            });
+        }
         if !needs(model) {
-            model = chosen.models().into_iter().find(|m| needs(*m)).ok_or_else(|| tf!("A {} can't use this disk: it needs a Macintosh Plus, SE or Classic, and none of their ROMs has been chosen.", model.name()))?;
+            model = chosen.models().into_iter().find(|m| needs(*m)).ok_or_else(|| tf!("A {} can't use this disk: it needs a Macintosh Plus or a later one, and none of their ROMs has been chosen.", model.name()))?;
         }
         let Some(rom) = chosen.rom_for(model) else { return Ok(MacRun::NeedsRom) };
         let rom = crate::mac_roms::read(rom)?;
-        let mut machine = Box::new(Mac::new(model, &rom, chosen.memory(model), crate::mac_roms::battery(model), now(), speaker));
+        let mut machine = Box::new(Mac::new(model, &rom, chosen.memory(model), crate::mac_roms::battery(model, saved.map(|s| s.folder.as_path())), now(), speaker));
+        machine.board.plug_in(chosen.screen.unwrap_or_default());
         let mut on;
         if let Some(floppy) = floppy {
             let first = if starts(crate::mac_machine::disk::bare(&run.bytes)) { 0 } else { 1 };
-            let mut note = None;
-            if let Some(path) = chosen.hard_disk.as_ref().filter(|_| model.has_scsi()) {
-                match open_hard_disk(path) {
-                    Ok(disk) => machine.board.scsi.drives[0] = Some(disk),
-                    Err(why) => note = Some(why),
-                }
-            }
+            let (_, notes) = attach(&mut machine, saved, &chosen);
+            let mut note = (!notes.is_empty()).then(|| notes.join("\n"));
             on = Running::new(machine);
             on.insert(first, floppy, run.name.clone(), path);
             if first == 1 && note.is_none() && on.machine.board.scsi.drives[0].is_none() {
@@ -299,18 +403,17 @@ fn open_alone(path: &Path, make: bool) -> std::io::Result<Option<std::fs::File>>
 /// A floppy's name, and the floppy, or why this model can't have it.
 fn read_floppy(path: &Path, model: Model) -> (String, Result<Floppy, String>) {
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let floppy = match std::fs::read(path).map(|bytes| (Floppy::new(&bytes), bytes.len())) {
-        Ok((Some(floppy), _)) if floppy.sides == 2 && !model.takes_800k() => Err(tf!("{name} is an 800K disk, and this Mac's drives take 400K ones.")),
-        Ok((Some(floppy), _)) => Ok(floppy),
-        Ok((None, LARGE)) => Err(tf!("{name} is a 1.4 MB disk, and this Mac's drives take 400K and 800K ones. Mini vMac runs those.")),
-        Ok((None, _)) => Err(tf!("{name} isn't a 400K or 800K Mac floppy's image.")),
+    let floppy = match std::fs::read(path).map(|bytes| Floppy::new(&bytes)) {
+        Ok(Some(floppy)) if floppy.mfm().is_some() && !model.takes(&floppy) => {
+            Err(if floppy.high() { tf!("{name} is a 1.4 MB disk, and this Mac's drives take 400K and 800K ones. A Macintosh SE/30, IIci, LC, LC II, LC III, Classic II or Color Classic has the drive for it.") } else { tf!("{name} is a PC's 720K disk, and this Mac's drives take 400K and 800K ones. A Macintosh SE/30, IIci, LC, LC II, LC III, Classic II or Color Classic has the drive for it.") })
+        }
+        Ok(Some(floppy)) if !model.takes(&floppy) => Err(tf!("{name} is an 800K disk, and this Mac's drives take 400K ones.")),
+        Ok(Some(floppy)) => Ok(floppy),
+        Ok(None) => Err(tf!("{name} isn't a 400K, 800K or 1.4 MB Mac floppy's image.")),
         Err(e) => Err(tf!("{name} can't be read: {e}")),
     };
     (name, floppy)
 }
-
-/// The bytes of a 1.4 MB floppy.
-const LARGE: usize = 1_474_560;
 
 /// The Mac's key where a PC's is.
 fn mac_key(key: egui::Key) -> Option<u8> {
@@ -337,15 +440,21 @@ fn mac_key(key: egui::Key) -> Option<u8> {
     })
 }
 
-/// The Mac's picture in colours, black being a bit that's on.
+/// The Mac's picture in colours. On the older ones a bit that's on is black.
 fn picture(machine: &Mac) -> egui::ColorImage {
+    let (width, height) = machine.board.size();
+    if let Some(v8) = &machine.board.v8 {
+        let mut dots = Vec::with_capacity(width * height);
+        v8.picture(&mut dots);
+        return egui::ColorImage::new([width, height], dots.into_iter().map(|[r, g, b]| egui::Color32::from_rgb(r, g, b)).collect());
+    }
     let pixels = machine.board.picture.rows.iter().flat_map(|byte| (0..8).map(move |n| if byte << n & 0x80 != 0 { egui::Color32::BLACK } else { egui::Color32::WHITE })).collect();
-    egui::ColorImage::new([WIDTH, HEIGHT], pixels)
+    egui::ColorImage::new([width, height], pixels)
 }
 
 /// The size its screen is drawn at: its dots made a whole number of the display's, if there's room for them at all.
-fn screen_size(room: egui::Vec2, pixels_per_point: f32) -> egui::Vec2 {
-    let dots = egui::vec2(WIDTH as f32, HEIGHT as f32);
+fn screen_size((width, height): (usize, usize), room: egui::Vec2, pixels_per_point: f32) -> egui::Vec2 {
+    let dots = egui::vec2(width as f32, height as f32);
     let most = (room.x / dots.x).min(room.y / dots.y);
     let whole = (most * pixels_per_point).floor() / pixels_per_point;
     dots * if whole > 0.0 { whole } else { most.max(0.1) }
@@ -356,7 +465,7 @@ fn debugger(ui: &mut Ui, on: &mut Running) {
     let machine = &mut on.machine;
     ui.separator();
     if machine.stops.paused {
-        let pc = machine.cpu.state.address();
+        let pc = machine.cpu.address();
         let why = machine.stops.reason.clone().unwrap_or_else(|| tf!("Stopped at ${pc:X}"));
         ui.add(egui::Label::new(RichText::new(why).color(theme::text_dim()).size(12.0)).wrap());
         ui.horizontal(|ui| {
@@ -410,20 +519,25 @@ fn debugger(ui: &mut Ui, on: &mut Running) {
 
 /// The registers, and the program from where it is.
 fn stopped_text(machine: &Mac) -> String {
-    let state = &machine.cpu.state;
+    let (address, status) = (machine.cpu.address(), machine.cpu.status());
     let mut text = String::new();
-    for (n, value) in state.r.iter().enumerate() {
+    for (n, value) in machine.cpu.registers().iter().enumerate() {
         text += &format!("{}{} {value:08X}{}", if n < 8 { 'D' } else { 'A' }, n % 8, if n % 4 == 3 { "\n" } else { "  " });
     }
-    let flag = |bit: u16, name: char| if state.sr & bit != 0 { name } else { '-' };
+    let flag = |bit: u16, name: char| if status & bit != 0 { name } else { '-' };
     use crate::m68000_cpu::{C, N, S, T, V, X, Z};
     let flags: String = [(T, 'T'), (S, 'S'), (X, 'X'), (N, 'N'), (Z, 'Z'), (V, 'V'), (C, 'C')].into_iter().map(|(bit, name)| flag(bit, name)).collect();
-    text += &format!("PC {:08X}  SR {:04X}  {flags}  I{}  USP {:08X}\n\n", state.address(), state.sr, state.sr >> 8 & 7, state.user_sp());
-    let mut at = state.address();
+    text += &format!("PC {:08X}  SR {:04X}  {flags}  I{}  USP {:08X}\n\n", address, status, status >> 8 & 7, machine.cpu.user_sp());
+    let mut at = address;
+    let cpu = match machine.board.model {
+        Model::Lc => crate::m68k_disasm::Processor::M68020,
+        model if model.has_later_processor() => crate::m68k_disasm::Processor::M68030,
+        _ => crate::m68k_disasm::Processor::M68000,
+    };
     for n in 0..12 {
         let mark = if n == 0 { '>' } else { ' ' };
-        let word = machine.board.peek_word(at);
-        let (words, length) = crate::m68k_disasm::line(&|a| Some(machine.board.peek_word(a)), at).unwrap_or_else(|| (format!("dc.w    ${word:X}"), 2));
+        let word = machine.peek_word(at);
+        let (words, length) = crate::m68k_disasm::line_for(&|a| Some(machine.peek_word(a)), at, cpu).unwrap_or_else(|| (format!("dc.w    ${word:X}"), 2));
         text += &format!("{mark}{at:06X} {word:04X}  {words}\n");
         at = at.wrapping_add(length);
     }
@@ -440,7 +554,8 @@ enum Asked {
     /// A disk from a file put in a drive, a blank one, or what's been put out put back.
     Insert(usize),
     ForgetFloppies,
-    Blank(usize),
+    /// With whether it's a high density one.
+    Blank(usize, bool),
     PutBack(usize),
     Save { drive: usize, over: bool },
     SaveHardDisk { over: bool },
@@ -451,9 +566,27 @@ enum Asked {
 }
 
 impl Limoniter {
-    /// Switches the built-in Mac on with this, in place of anything it was running for the same file.
+    /// F9 and Run on: a floppy with machines saved for it asks which it's to run on.
     pub(super) fn run_mac(&mut self, run: Runnable) -> Result<(), String> {
+        use super::machine_host::Decision;
         takes(&run)?;
+        if Floppy::new(&run.bytes).is_none() {
+            return self.run_mac_with(run, None);
+        }
+        match self.machine_decision(Machine::Mac, &run) {
+            Decision::Fresh => self.run_mac_with(run, None),
+            Decision::Saved(saved) => self.run_mac_with(run, Some(*saved)),
+            Decision::Asking => Ok(()),
+        }
+    }
+
+    /// Switches the built-in Mac on with this, in place of anything it was running for the same file: a saved machine, or the
+    /// one that isn't.
+    pub(super) fn run_mac_with(&mut self, run: Runnable, saved: Option<Saved>) -> Result<(), String> {
+        takes(&run)?;
+        if saved.is_some() && Floppy::new(&run.bytes).is_none() {
+            return Err(tf!("{} is a hard disk. A saved machine is given one in Retro, Machines, with Add a hard disk.", run.name));
+        }
         let doc_id = self.docs[self.active].id;
         let old = self.running.sessions.iter().position(|s| matches!(s.kind, SessionKind::Mac { doc_id: d, .. } if d == doc_id));
         if let Some(old) = old {
@@ -462,27 +595,54 @@ impl Limoniter {
             }
             self.running.sessions.remove(old);
         }
+        if let Some(saved) = &saved {
+            // One that's running already is said, not shown as a machine that can't start.
+            drop(Lock::acquire(saved)?);
+            saved.touch();
+        }
         let path = self.mac_source(doc_id, &run);
         // What's wrong with a ROM is said where another can be chosen.
-        let (machine, error) = match MacRun::start(Some(&run), path, self.speaker()) {
+        let (machine, error) = match MacRun::start(Some(&run), path, saved.as_ref(), self.speaker()) {
             Ok(machine) => (machine, None),
             Err(problem) => (MacRun::NeedsRom, Some(problem)),
         };
-        self.running.sessions.push(Session { target: TARGET_NAME.into(), machine: run.machine, file: run.name.clone(), kind: SessionKind::Mac { machine: Box::new(machine), doc_id, run: Some(Box::new(run)), texture: None, error, shown: u64::MAX }, started: Instant::now() });
+        self.running.sessions.push(Session { target: TARGET_NAME.into(), machine: run.machine, file: run.name.clone(), kind: SessionKind::Mac { machine: Box::new(machine), doc_id, run: Some(Box::new(run)), saved: saved.map(Box::new), texture: None, error, shown: u64::MAX }, started: Instant::now() });
         Ok(())
     }
 
     /// Retro, Apple, Macintosh: one with no disk in front, in a tab of its own. If it's on already, that's shown.
     pub(super) fn open_mac_tab(&mut self) {
-        if let Some(there) = self.docs.iter().position(|d| d.mac_tab) {
+        self.open_a_mac_tab(None);
+    }
+
+    /// Start, on a saved machine: the same in a tab of its own.
+    pub(super) fn open_saved_mac(&mut self, saved: Saved) -> Result<(), String> {
+        let its = self.docs.iter().position(|d| d.mac_saved.as_ref().is_some_and(|m| m.folder == saved.folder));
+        if !its.is_some_and(|n| self.mac_of(self.docs[n].id).is_some()) {
+            drop(Lock::acquire(&saved)?);
+            saved.touch();
+        }
+        self.open_a_mac_tab(Some((saved, its)));
+        Ok(())
+    }
+
+    /// Shows the tab of the Mac that isn't saved, or of a saved one with where it is already, or makes it.
+    fn open_a_mac_tab(&mut self, saved: Option<(Saved, Option<usize>)>) {
+        let there = match &saved {
+            Some((_, there)) => *there,
+            None => self.docs.iter().position(|d| d.mac_tab && d.mac_saved.is_none()),
+        };
+        if let Some(there) = there {
             self.active = there;
         } else {
             if self.no_file() || self.docs.len() == 1 && self.docs[0].is_blank() {
                 self.docs.clear();
             }
-            let mut doc = Document::new(tr("Macintosh").to_string());
+            let saved = saved.map(|(saved, _)| saved);
+            let mut doc = Document::new(saved.as_ref().map_or_else(|| tr("Macintosh").to_string(), |s| s.name.clone()));
             doc.text.read_only = true;
             doc.mac_tab = true;
+            doc.mac_saved = saved.map(Box::new);
             self.docs.push(doc);
             self.active = self.docs.len() - 1;
         }
@@ -499,19 +659,26 @@ impl Limoniter {
         if self.mac_of(doc_id).is_some() {
             return;
         }
-        let (machine, error) = match MacRun::start(None, None, self.speaker()) {
+        let saved = self.docs[self.active].mac_saved.as_ref().map(|s| Box::new(s.now()));
+        let file = saved.as_ref().map_or_else(|| tr("Macintosh").to_string(), |s| s.name.clone());
+        let (machine, error) = match MacRun::start(None, None, saved.as_deref(), self.speaker()) {
             Ok(machine) => (machine, None),
             Err(problem) => (MacRun::NeedsRom, Some(problem)),
         };
-        self.running.sessions.push(Session { target: TARGET_NAME.into(), machine: Machine::Mac, file: tr("Macintosh").into(), kind: SessionKind::Mac { machine: Box::new(machine), doc_id, run: None, texture: None, error, shown: u64::MAX }, started: Instant::now() });
+        self.running.sessions.push(Session { target: TARGET_NAME.into(), machine: Machine::Mac, file, kind: SessionKind::Mac { machine: Box::new(machine), doc_id, run: None, saved, texture: None, error, shown: u64::MAX }, started: Instant::now() });
     }
 
     /// Its own tab: the panel filling it, or a way to switch it on again.
     pub(super) fn mac_tab_view(&mut self, ui: &mut Ui) {
+        if self.machine_full_screen(self.docs[self.active].id) {
+            self.full_screen_elsewhere(ui);
+            return;
+        }
         let words = if self.front_machine_popped() {
             tr("The Macintosh is in a window of its own.")
         } else if self.mac_of(self.docs[self.active].id).is_some() {
             self.mac_panel(ui, true);
+            self.full_screen_asked(ui.ctx());
             return;
         } else {
             tr("The Macintosh is switched off.")
@@ -632,15 +799,18 @@ impl Limoniter {
         let mut asked: Option<Asked> = None;
         let session = &mut self.running.sessions[index];
         let file = session.file.clone();
-        let SessionKind::Mac { machine: state, texture, error, shown, run, .. } = &mut session.kind else { return };
+        let SessionKind::Mac { machine: state, texture, error, shown, run, saved, .. } = &mut session.kind else { return };
         let titled = |what: &str| if run.is_some() { format!("{what}: {file}") } else { what.to_string() };
         let mut title = titled(TARGET_NAME.trim_start_matches("Built-in "));
         if let MacRun::Running(on) = state.as_mut() {
-            title = titled(on.machine.board.model.name());
+            title = match saved {
+                Some(saved) => titled(&format!("{} ({})", saved.name, on.machine.board.model.name())),
+                None => titled(on.machine.board.model.name()),
+            };
             on.machine.catch_up();
             if on.kept.elapsed() > Duration::from_secs(2) {
                 on.keep_battery();
-                if let Some(problem) = on.machine.board.scsi.drives[0].as_mut().and_then(|d| d.error.take()) {
+                if let Some(problem) = on.machine.board.scsi.drives.iter_mut().flatten().find_map(|d| d.error.take()) {
                     *error = Some(tf!("The hard disk couldn't be written to: {problem}"));
                 }
             }
@@ -663,6 +833,7 @@ impl Limoniter {
                     if crate::access::called(ui.add(Button::new(RichText::new(tr("\u{D7}")).color(theme::text_dim())).frame(false)), "Switch it off").on_hover_text(tr("Switch it off")).clicked() {
                         asked = Some(Asked::Stop);
                     }
+                    crate::full_screen::button(ui);
                     let MacRun::Running(on) = state.as_mut() else { return };
                     if on.held {
                         ui.disable();
@@ -702,24 +873,27 @@ impl Limoniter {
             let under = if on.machine.stops.paused { 380.0 } else { 100.0 };
             let room = egui::vec2(ui.available_width(), (ui.available_height() - under).max(220.0));
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                let size = screen_size(egui::vec2(ui.available_width().min(room.x), room.y), ctx.pixels_per_point());
+                let size = screen_size(on.machine.board.size(), egui::vec2(ui.available_width().min(room.x), room.y), ctx.pixels_per_point());
+                let whole = crate::full_screen::room(ui).map(|room| screen_size(on.machine.board.size(), room, ctx.pixels_per_point()));
                 let rect = ui.horizontal(|ui| {
                     ui.add_space((ui.available_width() - size.x).max(0.0) / 2.0);
                     ui.allocate_exact_size(size, egui::Sense::hover()).0
                 }).inner;
-                let response = ui.interact(rect, focus_id, egui::Sense::click_and_drag());
-                crate::access::named(&response, egui::Role::Canvas, tr("The Mac's screen: typing goes to it while it has the keyboard"));
-                if let Some(texture) = texture {
-                    ui.painter().image(texture.id(), rect, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
-                }
-                if response.contains_pointer() && ui.input(|i| i.pointer.any_pressed()) {
-                    response.request_focus();
-                }
-                if focused {
-                    ui.painter().rect_stroke(rect, 0.0, egui::Stroke::new(2.0, theme::accent()), egui::StrokeKind::Outside);
-                    ui.memory_mut(|m| m.set_focus_lock_filter(focus_id, egui::EventFilter { tab: true, horizontal_arrows: true, vertical_arrows: true, escape: true }));
-                }
-                screen = Some((rect, response.contains_pointer()));
+                crate::full_screen::Screen::new(focus_id).sized(whole).show(ui, rect, |ui, rect, _| {
+                    let response = ui.interact(rect, focus_id, egui::Sense::click_and_drag());
+                    crate::access::named(&response, egui::Role::Canvas, tr("The Mac's screen: typing goes to it while it has the keyboard"));
+                    if let Some(texture) = texture {
+                        ui.painter().image(texture.id(), rect, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
+                    }
+                    if response.contains_pointer() && ui.input(|i| i.pointer.any_pressed()) {
+                        response.request_focus();
+                    }
+                    if focused {
+                        crate::full_screen::ring(ui, rect);
+                        ui.memory_mut(|m| m.set_focus_lock_filter(focus_id, egui::EventFilter { tab: true, horizontal_arrows: true, vertical_arrows: true, escape: true }));
+                    }
+                    screen = Some((rect, response.contains_pointer()));
+                });
                 let words = if on.held {
                     tr("The Mac has the mouse: press Esc to let it go.")
                 } else if on.machine.typing() {
@@ -794,16 +968,21 @@ impl Limoniter {
                 }
             }
             Asked::Insert(drive) => self.mac_insert(index, drive),
-            Asked::Blank(drive) => {
+            Asked::Blank(drive, high) => {
                 let sides = if self.mac_on(index).is_some_and(|on| on.machine.board.model.takes_800k()) { 2 } else { 1 };
+                let blank = if high { Floppy::blank_high() } else { Floppy::blank(sides) };
                 if self.mac_drive_free(index, drive)
                     && let Some(on) = self.mac_on(index)
                 {
-                    on.insert(drive, Floppy::blank(sides), tr("a blank disk").to_string(), None);
+                    on.insert(drive, blank, tr("a blank disk").to_string(), None);
                     self.mac_remember_floppy(index, drive, None);
                 }
             }
-            Asked::ForgetFloppies => crate::mac_roms::change(|c| c.floppies = [None, None]),
+            Asked::ForgetFloppies => {
+                if let Some(on) = self.mac_on(index) {
+                    change(on.its(), |c| c.floppies = [None, None]);
+                }
+            }
             Asked::PutBack(drive) => {
                 if let Some(on) = self.mac_on(index) {
                     let place = &mut on.machine.board.iwm.drives[drive];
@@ -828,7 +1007,9 @@ impl Limoniter {
     /// An image of the person's own as the hard disk, once they've said it can be written to.
     fn mac_choose_hard_disk(&mut self, index: usize, path: &Path) {
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        if !self.mac_on(index).is_some_and(|on| on.machine.board.model.has_scsi()) {
+        if self.mac_on(index).is_some_and(|on| on.saved.is_some()) {
+            self.message("Hard disk", tf!("{name} is a hard disk. A saved machine is given one in Retro, Machines, with Add a hard disk."));
+        } else if !self.mac_on(index).is_some_and(|on| on.machine.board.model.has_scsi()) {
             self.message("Hard disk", tf!("{name} is a hard disk's image, and only a Macintosh Plus, SE or Classic can have one."));
         } else if hard_disk_file(path).is_err() {
             if is_a_volume(path) {
@@ -842,8 +1023,8 @@ impl Limoniter {
 
     /// The Mac with a tab of its own has the same floppies in the next time it's switched on.
     fn mac_remember_floppy(&mut self, index: usize, drive: usize, path: Option<PathBuf>) {
-        if self.mac_on(index).is_some_and(|on| on.own_tab) {
-            crate::mac_roms::change(|c| c.floppies[drive] = path);
+        if let Some(on) = self.mac_on(index).filter(|on| on.own_tab) {
+            change(on.its(), |c| c.floppies[drive] = path);
         }
     }
 
@@ -854,11 +1035,11 @@ impl Limoniter {
     }
 
     fn mac_off_and_on(&mut self, index: usize) {
-        let Some(SessionKind::Mac { machine, run, doc_id, .. }) = self.running.sessions.get_mut(index).map(|s| &mut s.kind) else { return };
-        let (run, doc_id) = (run.as_deref().cloned(), *doc_id);
+        let Some(SessionKind::Mac { machine, run, saved, doc_id, .. }) = self.running.sessions.get_mut(index).map(|s| &mut s.kind) else { return };
+        let (run, saved, doc_id) = (run.as_deref().cloned(), saved.as_ref().map(|s| s.now()), *doc_id);
         // The old one goes first, so that what its battery kept is written down for the new one to read, and its hard disk closed.
         **machine = MacRun::NeedsRom;
-        let fresh = MacRun::start(run.as_ref(), run.as_ref().and_then(|run| self.mac_source(doc_id, run)), self.speaker());
+        let fresh = MacRun::start(run.as_ref(), run.as_ref().and_then(|run| self.mac_source(doc_id, run)), saved.as_ref(), self.speaker());
         if let SessionKind::Mac { machine, error, shown, .. } = &mut self.running.sessions[index].kind {
             *shown = u64::MAX;
             *error = match fresh {
@@ -1027,7 +1208,7 @@ impl Limoniter {
 
 fn is_floppy(path: &Path) -> bool {
     // A floppy's image with its tags and DiskCopy's header on it is no bigger than this.
-    std::fs::metadata(path).is_ok_and(|m| m.len() <= 2 << 20) && std::fs::read(path).is_ok_and(|bytes| Floppy::new(&bytes).is_some() || bytes.len() == LARGE && bytes[1024..].starts_with(b"BD"))
+    std::fs::metadata(path).is_ok_and(|m| m.len() <= 2 << 20) && std::fs::read(path).is_ok_and(|bytes| Floppy::new(&bytes).is_some())
 }
 
 fn is_a_hard_disk(path: &Path) -> bool {
@@ -1071,19 +1252,19 @@ fn controls(ui: &mut Ui, on: &mut Running, asked: &mut Option<Asked>) {
     if on.held {
         ui.disable();
     }
-    let chosen = crate::mac_roms::chosen();
+    let chosen = setup(on.its());
     let model = on.machine.board.model;
     let list = egui::ComboBox::from_id_salt("mac-model").selected_text(model.name()).show_ui(ui, |ui| {
         for choice in chosen.models() {
             if ui.selectable_label(choice == model, choice.name()).clicked() && choice != model {
-                crate::mac_roms::change(|c| c.model = Some(choice));
+                change(on.its(), |c| c.model = Some(choice));
                 *asked = Some(Asked::Restart);
             }
         }
         ui.separator();
         for rom in chosen.there().into_iter().filter(|r| r.models.contains(&model)) {
             if ui.selectable_label(chosen.rom_for(model) == Some(rom), tf!("ROM: {}", rom.name)).clicked() && chosen.rom_for(model) != Some(rom) {
-                crate::mac_roms::change(|c| c.using = Some(rom.sum));
+                change(on.its(), |c| c.using = Some(rom.sum));
                 *asked = Some(Asked::Restart);
             }
         }
@@ -1094,18 +1275,30 @@ fn controls(ui: &mut Ui, on: &mut Running, asked: &mut Option<Asked>) {
     crate::access::named(&list.response, egui::Role::ComboBox, &tf!("The Mac: {}", model.name()));
     list.response.on_hover_text(tr("Which Mac it is, and its ROM: choosing another switches it off and on"));
     if model.memory().len() > 1 {
-        let size = |k: usize| if k.is_multiple_of(1024) { tf!("{} MB", k / 1024) } else { tf!("{} MB", k as f32 / 1024.0) };
+        let size = crate::machine_settings::mac_memory;
         let memory = chosen.memory(model);
         let list = egui::ComboBox::from_id_salt("mac-memory").width(60.0).selected_text(size(memory)).show_ui(ui, |ui| {
             for choice in model.memory() {
                 if ui.selectable_label(*choice == memory, size(*choice)).clicked() && *choice != memory {
-                    crate::mac_roms::change(|c| c.kilobytes = Some(*choice));
+                    change(on.its(), |c| c.kilobytes = Some(*choice));
                     *asked = Some(Asked::Restart);
                 }
             }
         });
         crate::access::named(&list.response, egui::Role::ComboBox, &tf!("Memory: {}", size(memory)));
         list.response.on_hover_text(tr("Its memory. With more, it takes longer over testing it as it starts, as the real one did"));
+    }
+    if let Some(screen) = on.machine.board.v8.as_ref().map(|v8| v8.monitor).filter(|_| model.screens().len() > 1) {
+        let list = egui::ComboBox::from_id_salt("mac-screen").selected_text(screen.name()).show_ui(ui, |ui| {
+            for choice in model.screens().iter().copied() {
+                if ui.selectable_label(choice == screen, choice.name()).clicked() && choice != screen {
+                    change(on.its(), |c| c.screen = Some(choice));
+                    *asked = Some(Asked::Restart);
+                }
+            }
+        });
+        crate::access::named(&list.response, egui::Role::ComboBox, &tf!("The screen: {}", screen.name()));
+        list.response.on_hover_text(tr("The screen that's plugged in: choosing another switches the Mac off and on"));
     }
     crate::fit::menu_button(ui, tr("Press\u{2026}"), |ui| {
         if ui.button(tr("Caps Lock")).clicked() {
@@ -1144,7 +1337,10 @@ fn controls(ui: &mut Ui, on: &mut Running, asked: &mut Option<Asked>) {
         on.note = None;
     }
     crate::fit::menu_button(ui, tr("Disks\u{2026}"), |ui| {
-        for (drive, words, blank) in [(0, tr("Put a disk in the first drive\u{2026}"), tr("A blank disk in the first drive")), (1, tr("Put a disk in the second drive\u{2026}"), tr("A blank disk in the second drive"))] {
+        for (drive, words, blank, blank_high) in [
+            (0, tr("Put a disk in the first drive\u{2026}"), tr("A blank disk in the first drive"), tr("A blank 1.4 MB disk in the first drive")),
+            (1, tr("Put a disk in the second drive\u{2026}"), tr("A blank disk in the second drive"), tr("A blank 1.4 MB disk in the second drive")),
+        ] {
             let empty = on.machine.board.iwm.drives[drive].disk.is_none();
             let why = tr("The drive has a disk in it: the Mac puts it out itself, by dragging it to the Trash or with Command and E");
             if ui.add_enabled(empty, Button::new(words)).on_disabled_hover_text(why).clicked() {
@@ -1152,7 +1348,11 @@ fn controls(ui: &mut Ui, on: &mut Running, asked: &mut Option<Asked>) {
                 ui.close();
             }
             if ui.add_enabled(empty, Button::new(blank)).on_hover_text(tr("The Mac asks whether to initialize it")).on_disabled_hover_text(why).clicked() {
-                *asked = Some(Asked::Blank(drive));
+                *asked = Some(Asked::Blank(drive, false));
+                ui.close();
+            }
+            if model.takes_high() && ui.add_enabled(empty, Button::new(blank_high)).on_hover_text(tr("The Mac asks whether to initialize it")).on_disabled_hover_text(why).clicked() {
+                *asked = Some(Asked::Blank(drive, true));
                 ui.close();
             }
         }
@@ -1161,7 +1361,7 @@ fn controls(ui: &mut Ui, on: &mut Running, asked: &mut Option<Asked>) {
             ui.close();
         }
     });
-    if model.has_scsi() && !on.hard_disk_run {
+    if model.has_scsi() && !on.hard_disk_run && on.saved.is_none() {
         hard_disk_menu(ui, chosen.hard_disk.as_deref(), asked);
     }
     for drive in 0..2 {
@@ -1259,9 +1459,10 @@ impl Running {
         if (held || over) && !self.machine.stops.paused {
             ctx.set_cursor_icon(egui::CursorIcon::None);
         }
+        let (width, height) = self.machine.board.size();
         let on_screen = |at: egui::Pos2| {
             let part = (at - rect.min) / rect.size();
-            ((part.x * WIDTH as f32) as i32, (part.y * HEIGHT as f32) as i32)
+            ((part.x * width as f32) as i32, (part.y * height as f32) as i32)
         };
         self.machine.point_at(at.filter(|_| over && !held).map(on_screen));
         for event in events {

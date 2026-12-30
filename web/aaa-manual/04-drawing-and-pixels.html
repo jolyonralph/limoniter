@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>4. Drawing and pixels · The AAA Programming Manual</title>
+  <meta name="description" content="4. Drawing and pixels">
+  <link rel="canonical" href="https://limoniter.com/aaa-manual/04-drawing-and-pixels.html">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://limoniter.com/aaa-manual/04-drawing-and-pixels.html">
+  <meta property="og:site_name" content="Limoniter">
+  <meta property="og:title" content="4. Drawing and pixels · The AAA Programming Manual">
+  <meta property="og:description" content="4. Drawing and pixels">
+  <meta property="og:image" content="https://limoniter.com/images/social.png">
+  <link rel="icon" type="image/png" href="../images/icon.png">
+  <link rel="stylesheet" href="../css/style.css">
+  <script src="../js/main.js" defer></script>
+</head>
+<body>
+  <!-- Made from data/aaa-manual/04-drawing-and-pixels.md by tools/make-howtocode.py. Change that file, not this one. -->
+  <a class="skip" href="#main">Skip to the content</a>
+
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="../index.html">
+        <img src="../images/icon.png" alt="" width="32" height="32">
+        <span>Limoniter</span>
+      </a>
+      <button class="menu-button" aria-expanded="false" aria-controls="nav">Menu</button>
+      <nav id="nav" class="nav">
+        <a href="../index.html#ide">IDE</a>
+        <a href="../index.html#features">Everyday work</a>
+        <a href="../index.html#retro">Older computers</a>
+        <a href="../index.html#machines">Machines</a>
+        <a href="../index.html#send">Send to device</a>
+        <a href="../index.html#screens">Screenshots</a>
+        <a href="../index.html#get">Download</a>
+        <a href="../whats-new.html">What's new</a>
+        <a href="index.html">Guide</a>
+        <a href="https://github.com/jolyonralph/limoniter" class="nav-github">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="section article guide">
+    <div class="wrap guide-layout">
+      <nav class="guide-pages" aria-label="The guide">
+        <p class="guide-pages-title">The AAA Programming Manual</p>
+        <ol>
+<li><a href="index.html">The AAA Programming Manual</a></li>
+<li><a href="01-introduction.html">1. Introduction</a></li>
+<li><a href="02-the-machine.html">2. The machine</a></li>
+<li><a href="03-a-first-program.html">3. A first program, with the system</a></li>
+<li><a href="04-drawing-and-pixels.html" aria-current="page">4. Drawing and pixels</a></li>
+<li><a href="05-programs-for-every-amiga.html">5. Programs for every Amiga</a></li>
+<li><a href="06-taking-the-hardware.html">6. Taking the hardware</a></li>
+<li><a href="07-the-display.html">7. The display</a></li>
+<li><a href="08-the-copper.html">8. The copper</a></li>
+<li><a href="09-the-blitter.html">9. The blitter</a></li>
+<li><a href="10-sprites-and-the-overlay.html">10. Sprites and the overlay</a></li>
+<li><a href="11-sound.html">11. Sound</a></li>
+<li><a href="12-genlock.html">12. Genlock</a></li>
+<li><a href="13-discs-and-disks.html">13. Discs and disks</a></li>
+<li><a href="14-the-dsp.html">14. The DSP3210</a></li>
+<li><a href="15-speed-and-timing.html">15. Speed and timing</a></li>
+<li><a href="16-converting-aa-games-and-demos.html">16. Converting AA games and demos</a></li>
+<li><a href="17-registers.html">17. Index of registers</a></li>
+<li><a href="18-calls.html">18. Index of calls</a></li>
+<li><a href="19-what-isnt-certain.html">19. What isn&#x27;t certain</a></li>
+        </ol>
+      </nav>
+      <div class="guide-page">
+        <p class="back"><a href="../index.html">‹ Limoniter</a></p>
+        <h1>4. Drawing and pixels</h1>
+        <div class="article-lead">
+
+        </div>
+<nav class="contents" aria-label="On this page">
+<ul>
+<li><a href="#what-a-pixel-is">What a pixel is</a></li>
+<li><a href="#three-ways-to-put-pixels-on-a-screen">Three ways to put pixels on a screen</a></li>
+<li><a href="#writing-the-pixels-yourself">Writing the pixels yourself</a></li>
+<li><a href="#work-in-fast-ram">Work in fast RAM</a></li>
+<li><a href="#in-256-colours-or-32-768">In 256 colours or 32,768?</a></li>
+<li><a href="#two-pictures-in-turn">Two pictures in turn</a></li>
+</ul>
+</nav>
+<h2 id="what-a-pixel-is">What a pixel is</h2>
+<p>On a chunky screen a pixel is one byte or one word, and the next one is beside it:</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Mode</th>
+<th scope="col">A pixel</th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">256 colours</th>
+<td><code>PPPPPPPP</code>, a pen</td>
+</tr>
+<tr>
+<th scope="row">32,768 colours</th>
+<td><code>0RRRRRGG GGGBBBBB</code>, five bits of each</td>
+</tr>
+</tbody></table></div>
+<p>To put one there you write it. On a screen of eight planes you'd read, change and write eight bytes. That's the whole reason to want this.</p>
+<p>The top bit of a word isn't a colour. A genlock can use it: see <a href="12-genlock.html">chapter 12</a>.</p>
+<h2 id="three-ways-to-put-pixels-on-a-screen">Three ways to put pixels on a screen</h2>
+<p><strong>1. The calls that take arrays.</strong> They clip to windows, and are safe anywhere:</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Call</th>
+<th scope="col">Takes</th>
+<th scope="col"></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row"><code>WriteChunkyPixels</code></th>
+<td>a byte to a pixel, pens</td>
+<td>3.1 has it, for all screens</td>
+</tr>
+<tr>
+<th scope="row"><code>ReadChunkyPixels</code></th>
+<td>the same, the other way</td>
+<td>new in 3.3</td>
+</tr>
+<tr>
+<th scope="row"><code>WriteRGBPixels</code></th>
+<td>3 or 4 bytes of red, green and blue, or the screen's own words</td>
+<td>new</td>
+</tr>
+<tr>
+<th scope="row"><code>ReadRGBPixels</code></th>
+<td>the same, the other way</td>
+<td>new</td>
+</tr>
+</tbody></table></div>
+<p><strong>2. The blitter, by <code>BltBitMap</code> and its relatives.</strong> Get your picture into a bitmap of the same kind as the screen's, and copying is then as fast as the machine can do it. The way to get such a bitmap is to name the screen's as its friend:</p>
+<div class="code-block"><pre><code>	move.l	Screen,a0
+	lea	sc_BitMap(a0),a0	; the friend
+	move.l	#320,d0			; width
+	move.l	#200,d1			; height
+	moveq	#8,d2			; depth
+	moveq	#0,d3			; flags
+	jsr	_LVOAllocBitMap(a6)</code></pre></div>
+<p>Without a friend you get planes, and every copy from them to the screen is a conversion. That works, and it's slow.</p>
+<p>A bitmap one plane deep stays a plane, whatever its friend. That's what a mask should be.</p>
+<p><strong>3. Your own code, by <code>LockChunky</code>.</strong> This is for games.</p>
+<h2 id="writing-the-pixels-yourself">Writing the pixels yourself</h2>
+<p><a href="examples/ch04_pixels.s"><code>examples/ch04_pixels.s</code></a> works out a tunnel in 320x240, a frame at a time.</p>
+<figure class="guide-shot"><img src="images/tunnel.png" alt="A tunnel in orange and blue" loading="lazy"></figure>
+<div class="code-block"><pre><code>	move.l	Screen,a0
+	lea	sc_BitMap(a0),a0
+	lea	Info,a1
+	jsr	_LVOLockChunky(a6)
+	tst.l	d0
+	beq	.end			; not chunky: nothing's locked</code></pre></div>
+<p>It answers the first pixel's address, and fills in <code>Info</code> with five longwords: that address, the bytes from one row to the next, the width, the height, and the bytes to a pixel.</p>
+<p><strong>Use the bytes to a row that it gives you.</strong> They aren't always the width. A row is as long as a multiple of 16 pixels, and it may be longer.</p>
+<p>Then write, and call <code>UnlockChunky</code>:</p>
+<div class="code-block"><pre><code>	move.l	Screen,a0
+	lea	sc_BitMap(a0),a0
+	jsr	_LVOUnlockChunky(a6)</code></pre></div>
+<p>While it's locked you have the blitter, and nobody else can draw. So:</p>
+<ul><li>Lock for a copy, not for a calculation. A few milliseconds is right.</li><li>Call nothing that draws between the two. It would wait for the blitter that you have, for ever.</li><li>Your pixels aren't clipped. Do this on a screen of your own, with nothing in front.</li></ul>
+<h2 id="work-in-fast-ram">Work in fast RAM</h2>
+<p>The example makes each picture in its own memory and copies it to the screen when it's done. It looks like a waste, and it isn't.</p>
+<ul><li>The 68030's cache holds fast RAM and not video RAM, and a read from video RAM is slower by itself. <a href="15-speed-and-timing.html">Chapter 15</a> has the numbers.</li><li>You see whole pictures and never half of one.</li></ul>
+<p>If each pixel's written once and never read, skip the copy and write to the screen. AAADoom draws that way.</p>
+<h2 id="in-256-colours-or-32-768">In 256 colours or 32,768?</h2>
+<p>A byte is half as much to move as a word, and that's nearly all there is to it. What costs in 32K is your own code, and not the display: the picture's fetch hardly takes the bus from anyone in either. Shading by a table is a lookup in both. Mixing two colours is easy in neither, unless the blitter does it (<a href="09-the-blitter.html">chapter 9</a>).</p>
+<h2 id="two-pictures-in-turn">Two pictures in turn</h2>
+<p><code>AllocScreenBuffer</code> and <code>ChangeScreenBuffer</code> work on these screens as on others. The old way with <code>AllocDBufInfo</code> does too.</p>
+<p>---</p>
+        <nav class="pager" aria-label="Back and next">
+<a class="pager-back" href="03-a-first-program.html"><span>Back</span>3. A first program, with the system</a>
+<a class="pager-next" href="05-programs-for-every-amiga.html"><span>Next</span>5. Programs for every Amiga</a>
+        </nav>
+      </div>
+    </div>
+  </main>
+
+  <footer class="bottom">
+    <div class="wrap bottom-inner">
+      <p><img src="../images/icon.png" alt="" width="20" height="20"> The AAA Programming Manual is CC0: copy it, change it, use it for anything. Limoniter is free software under the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>.</p>
+      <p><a href="../index.html#name">Why is it called Limoniter?</a> · <a href="https://github.com/jolyonralph/limoniter">GitHub</a> · <a href="../features.html">Full feature list</a> · <a href="../formats.html">File formats</a> · <a href="../whats-new.html">What's new</a> · <a href="../compare.html">How it compares</a></p>
+    </div>
+  </footer>
+
+  <dialog class="lightbox" aria-label="Screenshot">
+    <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    <img alt="">
+  </dialog>
+</body>
+</html>

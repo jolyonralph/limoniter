@@ -25,6 +25,16 @@ fn amiga(f: &Format) -> (String, String) {
             tf!("Hold-and-modify: {planes} bitplanes (HAM8)"),
             format!("{} {}", tr("Each pixel picks one of 64 colours, or holds the colour to its left and changes only its red, green or blue to a new 6-bit value."), tr(stored)),
         ),
+        Kind::Ham10 => (
+            tf!("Hold-and-modify: {planes} bitplanes (HAM10)"),
+            format!("{} {}", tr("Each pixel picks one of 256 colours, or holds the colour to its left and changes only its red, green or blue to any of 256 levels."), tr(stored)),
+        ),
+        Kind::TrueColour if f.group == "Amiga AAA" && f.depth == 5 => (tr("Pixels: chunky, 16 bits each").to_string(), tr("Each pixel is a word with five bits each of red, green and blue. The layers keep the colours as you paint them, and the picture shows and saves the nearest AAA has.").to_string()),
+        Kind::TrueColour if f.group == "Amiga AAA" => (tr("Pixels: chunky, 24 bits each").to_string(), tr("Each pixel has its own red, green and blue, and AAA reads the three from a byte plane each. IFF ILBM files store it as 24 planes.").to_string()),
+        Kind::Indexed if f.id.starts_with("amiga-aaa-sprite") => (tr("Sprite: 15 colours + transparent").to_string(), tr("AAA joins a pair of sprites of two planes each for 15 colours, and each can be 32, 64 or 128 pixels wide and any height.").to_string()),
+        Kind::Indexed if f.id == "amiga-aaa-packlut" => (tr("Pixels: PackLut, 32 bits for 4\u{D7}4").to_string(), tr("Each block of 4\u{D7}4 pixels has two palette numbers and a mask that says which of them each pixel is. It takes a quarter of the memory of a byte a pixel, for film from a disk or a CD.").to_string()),
+        Kind::Indexed if f.group == "Amiga AAA" && planes == 4 => (tr("Pixels: 2 per byte (4-bit chunky)").to_string(), tr("Each byte holds two 4-bit pixels, a number from the 16 colours of the palette.").to_string()),
+        Kind::Indexed if f.group == "Amiga AAA" => (tr("Pixels: chunky, a byte each").to_string(), tr("Each pixel is one byte of memory, its palette number. IFF ILBM files store it as eight planes.").to_string()),
         _ => {
             let heading = if planes == 1 { tr("Pixels: planar, 1 bitplane").to_string() } else { tf!("Pixels: planar, {planes} bitplanes") };
             (heading, format!("{} {}", tr("Each bitplane holds one bit of every pixel's colour number."), tr(stored)))

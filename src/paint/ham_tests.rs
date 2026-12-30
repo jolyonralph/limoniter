@@ -14,11 +14,11 @@ fn ham(bits: u32, w: usize, h: usize) -> Page {
     Page::new(f)
 }
 
-fn pattern(w: usize, h: usize, bits: u32) -> Vec<u8> {
-    (0..w * h).map(|i| ((i * 7 + i / w * 3) % (1 << (bits + 2))) as u8).collect()
+fn pattern(w: usize, h: usize, bits: u32) -> Vec<u16> {
+    (0..w * h).map(|i| ((i * 7 + i / w * 3) % (1 << (bits + 2))) as u16).collect()
 }
 
-fn values(p: &Page) -> Vec<u8> {
+fn values(p: &Page) -> Vec<u16> {
     p.ham.as_ref().unwrap().values.clone()
 }
 
@@ -186,28 +186,28 @@ fn the_values_view_paints_exact_values_and_the_decode_shows_them() {
         assert_eq!(p.plane_count(), bits as u8 + 2);
         // The same picture, as one layer of values.
         assert_eq!(p.layers.len(), 1);
-        assert_eq!(flatten::flatten(&p).index, start);
+        assert_eq!(super::page::wide(&flatten::flatten(&p).index), start);
         assert_eq!(shown(&p), before_colours);
         let v = (1u8 << bits) | 5;
         p.stroke("v", |p| p.plot_all(&[(4, 2), (5, 2)], Ink::Index(v)));
         let f = flatten::flatten(&p);
         assert_eq!(f.index[2 * w + 4], v);
         assert_eq!(f.index[2 * w + 5], v);
-        assert_eq!(f.rgb, ham_encode::decode(&f.index, w, &p.palette.colours, bits));
+        assert_eq!(f.rgb, ham_encode::decode(&super::page::wide(&f.index), w, &p.palette.colours, bits));
         // A value that doesn't exist can't be painted.
         let too_big = (1usize << (bits + 2)) as u16;
         if too_big < 256 {
             assert_eq!(p.plot_all(&[(0, 0)], Ink::Index(too_big as u8)), 0);
         }
         // Back to colours: the layer is what the values show, and the values are as they were painted.
-        let painted = f.index.clone();
+        let painted = super::page::wide(&f.index);
         assert!(p.set_ham_values_mode(false));
         assert_eq!(values(&p), painted);
         assert_eq!(shown(&p), f.rgb);
         assert!(matches!(&p.layers[0].surface, super::page::Surface::Rgb(c) if *c == f.rgb));
         // And forth again, exactly; and undo goes back through each.
         assert!(p.set_ham_values_mode(true));
-        assert_eq!(flatten::flatten(&p).index, painted);
+        assert_eq!(super::page::wide(&flatten::flatten(&p).index), painted);
         p.undo();
         assert!(!p.ham_values_mode());
         p.undo();
@@ -263,4 +263,96 @@ fn any_colour_can_be_painted_on_a_ham_picture_and_picked_back() {
     assert!(!plain.free_colours());
     plain.set_rgb(Button::Left, orange);
     assert!(matches!(plain.ink(Button::Left), Ink::Index(_)));
+}
+
+/// AAA's HAM10: a whole gun changes, so a pixel is exact where only one gun differs from the last one's; and an IFF
+/// file and an OpenRaster one keep every value.
+#[test]
+fn ham10_changes_whole_guns_and_its_files_keep_every_value() {
+    use crate::paint::{files, ham_encode, ilbm};
+    // Red, green and blue changed on a colour of the palette, by AAA's own numbers for them.
+    let mut palette = vec![[0u8; 3]; 256];
+    palette[200] = [1, 2, 3];
+    let codes = [200u16, 2 << 8 | 255, 3 << 8 | 254, 1 << 8 | 129];
+    assert_eq!(ham_encode::decode(&codes, 4, &palette, 8), [[1, 2, 3], [255, 2, 3], [255, 254, 3], [255, 254, 129]]);
+    // A ramp of one gun comes out exactly.
+    let ramp: Vec<[u8; 3]> = (0..=255).map(|g| [0, g, 0]).collect();
+    let mut values = vec![0u16; 256];
+    ham_encode::encode_rows(&ramp, 256, &vec![[0; 3]; 256], 8, &mut values, 0..1, &|_| 0, &ham_encode::Options::quick());
+    assert_eq!(ham_encode::decode(&values, 256, &vec![[0; 3]; 256], 8), ramp);
+
+    let mut page = Page::new(format::preset("amiga-aaa-ham10-320").unwrap());
+    let mut seed = 5u32;
+    let values: Vec<u16> = (0..320 * 240)
+        .map(|_| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 20) as u16 & 0x3FF
+        })
+        .collect();
+    assert!(page.ham_load_values(values.clone()));
+    assert_eq!((page.ham_name(), page.ham_values_editable()), (Some("HAM10"), false));
+    assert!(!page.set_ham_values_mode(true), "its values don't fit a layer");
+    let iff = files::iff_bytes(&page, None).unwrap();
+    let file = ilbm::Ilbm::read(&iff).unwrap();
+    assert!(file.is_ham() && file.header.planes == 10);
+    let back = file.to_page().unwrap();
+    assert_eq!((back.format.kind, back.ham_values()), (format::Kind::Ham10, Some(values.clone())));
+    assert_eq!((back.palette.colours.len(), back.flatten().rgb), (256, page.flatten().rgb));
+    assert_eq!(ilbm::write_page(&back, Some(&file)).unwrap(), iff);
+    // The picture viewer shows the same colours.
+    let seen = crate::pictures::decode(crate::pictures::Format::Ilbm, &iff).unwrap();
+    assert!(seen.rgba.as_chunks::<4>().0.iter().zip(&page.flatten().rgb).all(|(a, b)| a[..3] == b[..]));
+    let ora = files::load("ten.ora", files::ora_bytes(&page).unwrap()).unwrap();
+    assert_eq!((ora.format.kind, ora.ham_values()), (format::Kind::Ham10, Some(values)));
+}
+
+/// AAA's 16-bit pictures show and save what five bits of each colour can be, and keep what was painted.
+#[test]
+fn sixteen_bit_pictures_show_five_bits_of_each_and_keep_the_rest() {
+    let mut page = Page::new(format::preset("amiga-aaa-32k-320").unwrap());
+    page.stroke("dots", |p| {
+        p.plot(3, 2, Ink::Rgb([100, 3, 255]));
+        p.plot(4, 2, Ink::Rgb([99, 4, 0]));
+    });
+    let flat = page.flatten();
+    assert_eq!(flat.rgb[2 * 320 + 3..2 * 320 + 5], [[99, 0, 255], [99, 0, 0]]);
+    assert!(flat.rgb.iter().flatten().all(|&v| v == v >> 3 << 3 | v >> 5));
+    assert_eq!(page.layers[0].ink_at(3, 2), Some(Ink::Rgb([100, 3, 255])));
+    // What's drawn again after a stroke is the same as the whole.
+    let mut shown = flatten::flatten_shown(&page);
+    flatten::flatten_rect(&page, &mut shown, super::page::Rect::new(0, 0, 10, 10));
+    assert_eq!(shown.rgb, flat.rgb);
+    // An IFF file has the colours shown; an OpenRaster one is still of the same kind, with those painted.
+    let iff = files::load("a.iff", files::iff_bytes(&page, None).unwrap()).unwrap();
+    assert_eq!(iff.flatten().rgb, flat.rgb);
+    let ora = files::load("a.ora", files::ora_bytes(&page).unwrap()).unwrap();
+    assert_eq!((ora.format.id, ora.format.depth, ora.flatten().rgb == flat.rgb), ("amiga-aaa-32k-320", 5, true));
+    assert_eq!(ora.layers[0].ink_at(3, 2), Some(Ink::Rgb([100, 3, 255])));
+}
+
+/// How long HAM10 takes with its 256 base colours, and how near it comes: cargo test ham10_speed -- --ignored --nocapture
+#[test]
+#[ignore = "a measurement"]
+fn ham10_speed() {
+    use crate::paint::ham_encode::{self, Options};
+    let (w, h) = (640, 480);
+    let rgb: Vec<[u8; 3]> = (0..w * h)
+        .map(|i| {
+            let (x, y) = ((i % w) as f32 / 90.0, (i / w) as f32 / 70.0);
+            [x.sin() * y.cos(), (x * 0.7 + y).sin(), (x - y * 1.3).cos()].map(|v| (v * 127.0 + 128.0) as u8)
+        })
+        .collect();
+    for bits in [4, 6, 8] {
+        let at = std::time::Instant::now();
+        let base = ham_encode::base_palette(&rgb, w, bits, &[], &Options::best());
+        let found = at.elapsed();
+        let mut values = vec![0u16; w * h];
+        let at = std::time::Instant::now();
+        ham_encode::encode_rows(&rgb, w, &base, bits, &mut values, 0..h, &|_| 0, &Options::quick());
+        let quick = at.elapsed();
+        let near = ham_encode::error(&rgb, &values, w, &base, bits);
+        let at = std::time::Instant::now();
+        ham_encode::encode_rows(&rgb, w, &base, bits, &mut values, 0..h, &|_| 0, &Options::best());
+        println!("HAM{}: base {found:?}, quick {quick:?} error {near:.5}, best {:?} error {:.5}", bits + 2, at.elapsed(), ham_encode::error(&rgb, &values, w, &base, bits));
+    }
 }

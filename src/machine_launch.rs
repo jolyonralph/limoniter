@@ -276,6 +276,7 @@ pub fn is_floppy_for(kind: &str, name: &str, length: u64) -> bool {
     let lower = name.to_ascii_lowercase();
     match kind {
         "pc" => (lower.ends_with(".img") || lower.ends_with(".ima") || lower.ends_with(".dsk") || lower.ends_with(".vfd")) && [163_840, 184_320, 327_680, 368_640, 737_280, 1_228_800, 1_474_560, 2_949_120].contains(&length),
+        "mac" => (lower.ends_with(".dsk") || lower.ends_with(".img") || lower.ends_with(".image")) && [409_600, 819_200].contains(&length),
         "amiga" => lower.ends_with(".adf") && (length == 901_120 || length == 1_802_240),
         _ => false,
     }

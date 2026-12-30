@@ -184,6 +184,16 @@ impl Drop for RetroRun {
 }
 
 impl RetroRun {
+    /// Lets go of the mouse and keys before it's drawn in another window.
+    pub(super) fn leave_window(&mut self, ctx: &Context) {
+        self.hold_mouse(ctx, false);
+        self.release_all();
+    }
+
+    pub(super) fn holds_mouse(&self) -> bool {
+        self.mouse_held
+    }
+
     /// Starts a machine on a program: a fresh system, or a saved machine, whose lock it takes (a second window can't
     /// run the same one) and whose hard disks the core is given, with the program on a floppy.
     pub(super) fn start_with(machine: Machine, run: &crate::running::Runnable, saved: Option<crate::machine_store::Saved>, set: Option<crate::disk_sets::SetStart>) -> Result<RetroRun, String> {
@@ -665,7 +675,9 @@ impl Limoniter {
     /// Starts a machine in Limoniter's window on a program, in place of anything it was running for the same file.
     pub(super) fn run_in_window(&mut self, machine: Machine, run: crate::running::Runnable) -> Result<(), String> {
         // A PC or an Amiga with machines saved: a fresh system, one of them, or a question first (see `machine_host`).
-        match self.machine_decision(machine, &run) {
+        // A saved Macintosh runs on the built-in one, not in Mini vMac.
+        let decision = if machine == Machine::Mac { super::machine_host::Decision::Fresh } else { self.machine_decision(machine, &run) };
+        match decision {
             super::machine_host::Decision::Fresh => self.run_in_window_with(machine, run, None),
             super::machine_host::Decision::Saved(saved) => self.run_in_window_with(machine, run, Some(*saved)),
             super::machine_host::Decision::Asking => Ok(()),
@@ -674,6 +686,9 @@ impl Limoniter {
 
     /// Starts a machine in Limoniter's window: fresh, or as a saved machine.
     pub(super) fn run_in_window_with(&mut self, machine: Machine, run: crate::running::Runnable, saved: Option<crate::machine_store::Saved>) -> Result<(), String> {
+        if saved.as_ref().is_some_and(crate::machine_settings::is_built_in) {
+            return self.run_built_in_amiga_with(run, saved);
+        }
         let name = saved.as_ref().map(|s| s.name.clone());
         let doc_id = self.docs[self.active].id;
         // A saved machine's old run goes first, so its lock is let go before it's taken again.
@@ -793,6 +808,7 @@ impl Limoniter {
                 ui.label(RichText::new(title).color(theme::text_dim()).size(12.5));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     stop = crate::access::called(ui.add(Button::new(RichText::new(crate::i18n::tr("\u{D7}")).color(theme::text_dim())).frame(false)), "Switch it off").on_hover_text(crate::i18n::tr("Switch it off")).clicked();
+                    crate::full_screen::button(ui);
                     restart = ui.small_button(crate::i18n::tr("Restart")).on_hover_text(crate::i18n::tr("Starts the machine again, with the program loaded afresh")).clicked();
                     if let Some((_, name)) = &built_in {
                         switch_to = ui.small_button(crate::i18n::tf!("Run on {name}")).on_hover_text(crate::i18n::tf!("Switches this off and runs the program on {name}. F9 runs these programs there from now on; Retro, Run on, Where F9 runs these changes it back")).clicked();
@@ -949,19 +965,22 @@ impl Limoniter {
                     ui.add_space((ui.available_width() - screen.x).max(0.0) / 2.0);
                     ui.allocate_exact_size(screen, egui::Sense::hover())
                 }).inner;
-                let response = ui.interact(rect, focus_id, egui::Sense::click());
-                crate::access::named(&response, egui::Role::Canvas, "The machine's screen: the keys go to it while it has the keyboard");
-                ui.painter().rect_filled(rect, 0.0, egui::Color32::BLACK);
-                if let Some(texture) = texture {
-                    ui.painter().image(texture.id(), rect, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
-                }
-                if response.clicked() {
-                    response.request_focus();
-                }
-                if focused {
-                    ui.painter().rect_stroke(rect, 0.0, egui::Stroke::new(2.0, theme::accent()), egui::StrokeKind::Outside);
-                    ui.memory_mut(|m| m.set_focus_lock_filter(focus_id, egui::EventFilter { tab: true, horizontal_arrows: true, vertical_arrows: true, escape: true }));
-                }
+                let (rect, response) = crate::full_screen::Screen::new(focus_id).own_f11().show(ui, rect, |ui, rect, _| {
+                    let response = ui.interact(rect, focus_id, egui::Sense::click());
+                    crate::access::named(&response, egui::Role::Canvas, "The machine's screen: the keys go to it while it has the keyboard");
+                    ui.painter().rect_filled(rect, 0.0, egui::Color32::BLACK);
+                    if let Some(texture) = texture {
+                        ui.painter().image(texture.id(), rect, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
+                    }
+                    if response.clicked() {
+                        response.request_focus();
+                    }
+                    if focused {
+                        crate::full_screen::ring(ui, rect);
+                        ui.memory_mut(|m| m.set_focus_lock_filter(focus_id, egui::EventFilter { tab: true, horizontal_arrows: true, vertical_arrows: true, escape: true }));
+                    }
+                    (rect, response)
+                });
                 // The mouse, for machines that have one: its movement over the screen, in counts of the machine's own.
                 let picture_size = run.mouse.picture;
                 if let Some(calib) = run.mouse.calib.as_mut() {

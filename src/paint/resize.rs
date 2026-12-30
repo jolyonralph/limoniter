@@ -201,7 +201,7 @@ fn finish(page: &Page, size: (usize, usize), mut layers: Vec<Layer>, source: &dy
     if let Some(bits) = page.ham_bits() {
         let seen = shell(page, size, layers.clone());
         let rgb = flatten::composite_all(&seen).rgb;
-        let mut values = vec![0u8; nw * nh];
+        let mut values = vec![0u16; nw * nh];
         let options = if nw * nh <= 400_000 { ham_encode::Options::best() } else { ham_encode::Options::quick() };
         ham_encode::encode_rows(&rgb, nw, &page.palette.colours, bits, &mut values, 0..nh, &|_| 0, &options);
         ham_values = Some(values);

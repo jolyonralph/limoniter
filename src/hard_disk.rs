@@ -176,7 +176,7 @@ start:  cli
 message: db 13,10,'Non-system disk or disk error',13,10,'Replace and press any key when ready',13,10,0
 ";
 
-fn assemble(text: &str, base: i64, length: usize) -> Result<Vec<u8>, String> {
+pub(crate) fn assemble(text: &str, base: i64, length: usize) -> Result<Vec<u8>, String> {
     let isa = crate::asm::x86::X86;
     let made = crate::asm::assemble(&isa, Path::new("boot.asm"), text, &|_| Err(String::new()));
     if !made.ok() {
@@ -368,6 +368,11 @@ fn block(mut longs: [u32; 128], summed: usize) -> [u8; 512] {
     bytes
 }
 
+/// A hard disk with nothing on it.
+pub fn make_blank(path: &Path, bytes: u64) -> Result<(), String> {
+    std::fs::File::create(path).and_then(|file| file.set_len(bytes)).map_err(|e| crate::i18n::tf!("{} couldn't be written: {e}", path.display()))
+}
+
 /// Makes an Amiga hard disk image: with an RDB, a rigid disk block with the geometry and one partition, DH0, which
 /// the Amiga formats; or plain, with nothing in it, which the Amiga's own tools partition and format.
 pub fn make_hdf(path: &Path, megabytes: u32, rdb: bool, drive_name: &str) -> Result<(), String> {
@@ -381,6 +386,16 @@ pub fn make_hdf(path: &Path, megabytes: u32, rdb: bool, drive_name: &str) -> Res
     if !rdb {
         return Ok(());
     }
+    for (n, block) in rigid_disk(cylinders as u32, heads as u32, sectors as u32, drive_name, 0x444F_5301).iter().enumerate() {
+        file.seek(SeekFrom::Start(n as u64 * SECTOR)).and_then(|_| file.write_all(block)).map_err(write_error)?;
+    }
+    file.flush().map_err(write_error)
+}
+
+/// The two blocks an Amiga's hard disk begins with: its geometry, and one partition of all but its first cylinder,
+/// which the Amiga starts from, with a file system of `kind`.
+pub fn rigid_disk(cylinders: u32, heads: u32, sectors: u32, drive_name: &str, kind: u32) -> [[u8; 512]; 2] {
+    let cyl_blocks = heads * sectors;
     let mut rdsk = [0u32; 128];
     rdsk[0] = RDSK;
     rdsk[3] = 7;
@@ -393,15 +408,15 @@ pub fn make_hdf(path: &Path, megabytes: u32, rdb: bool, drive_name: &str) -> Res
     for l in &mut rdsk[10..16] {
         *l = NONE;
     }
-    rdsk[16] = cylinders as u32;
-    rdsk[17] = sectors as u32;
-    rdsk[18] = heads as u32;
-    rdsk[20] = cylinders as u32;
+    rdsk[16] = cylinders;
+    rdsk[17] = sectors;
+    rdsk[18] = heads;
+    rdsk[20] = cylinders;
     rdsk[32] = 0;
-    rdsk[33] = cyl_blocks as u32 - 1;
+    rdsk[33] = cyl_blocks - 1;
     rdsk[34] = 1;
-    rdsk[35] = cylinders as u32 - 1;
-    rdsk[36] = cyl_blocks as u32;
+    rdsk[35] = cylinders - 1;
+    rdsk[36] = cyl_blocks;
     rdsk[38] = 1;
     for (at, text) in [(40, &b"LIMONITR"[..]), (42, b"HARD DISK IMAGE  "), (46, b"1.0 ")] {
         for (i, c) in text.iter().take(if at == 40 { 8 } else if at == 42 { 16 } else { 4 }).enumerate() {
@@ -422,12 +437,9 @@ pub fn make_hdf(path: &Path, megabytes: u32, rdb: bool, drive_name: &str) -> Res
     for i in 0..8 {
         part[9 + i] = u32::from_be_bytes([bytes[i * 4], bytes[i * 4 + 1], bytes[i * 4 + 2], bytes[i * 4 + 3]]);
     }
-    let environment = [16, 128, 0, heads as u32, 1, sectors as u32, 2, 0, 0, 1, cylinders as u32 - 1, 30, 0, 0x7FFF_FFFF, 0xFFFF_FFFE, 0, 0x444F_5301];
+    let environment = [16, 128, 0, heads, 1, sectors, 2, 0, 0, 1, cylinders - 1, 30, 0, 0x7FFF_FFFF, 0xFFFF_FFFE, 0, kind];
     part[32..49].copy_from_slice(&environment);
-    for (n, longs) in [rdsk, part].iter().enumerate() {
-        file.seek(SeekFrom::Start(n as u64 * SECTOR)).and_then(|_| file.write_all(&block(*longs, 64))).map_err(write_error)?;
-    }
-    file.flush().map_err(write_error)
+    [block(rdsk, 64), block(part, 64)]
 }
 
 /// The biggest Amiga disk made ready formatted, in megabytes.

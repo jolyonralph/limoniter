@@ -166,6 +166,8 @@ pub fn load(bytes: &[u8]) -> Result<Song, String> {
         };
         let keymap = (0..120).map(|n| (h[0x40 + n * 2].min(119) + 1, u16::from(h[0x41 + n * 2]))).collect();
         song.instruments.push(Instrument {
+            synth: None,
+            program: Vec::new(),
             name: text(&h[0x20..0x3A]),
             keymap,
             new_note: match h[0x11] {

@@ -18,6 +18,10 @@ pub trait Scope {
     fn caret_is_power(&self) -> bool {
         false
     }
+    /// Whether <<, >>, &, ^ and | come before * and + in turn, as in Devpac and vasm: 1<<16+2 is 65538.
+    fn bits_first(&self) -> bool {
+        false
+    }
     /// A label was used: as written, and its full name. Kept on the last pass, for going to it and finding uses.
     fn used(&self, _written: &str, _full: &str) {}
     /// The memory page a label is in, under a virtual device ($$label in sjasmplus).
@@ -128,6 +132,12 @@ impl Parser<'_> {
     }
 
     fn operator(&mut self) -> Option<(&'static str, u8)> {
+        let (op, level) = self.plain_operator()?;
+        let first = ["|", "^", "&", "<<", ">>"].iter().position(|bits| *bits == op).filter(|_| self.scope.bits_first());
+        Some((op, first.map_or(level, |at| 11 + at.min(3) as u8)))
+    }
+
+    fn plain_operator(&mut self) -> Option<(&'static str, u8)> {
         self.space();
         let rest = self.rest();
         // Words some assemblers use: MOD, AND, OR, XOR, SHL, SHR.

@@ -147,7 +147,7 @@ pub struct Music {
     silenced: Vec<bool>,
     /// Where the slider was let go, to seek to once it's let go of.
     dragging: Option<f64>,
-    /// Set for chip music (SID, YM, VGM and AY): its songs and options.
+    /// Set for chip music (SID, YM, VGM, AY and TFMX): its songs and options.
     chip: Option<ChipUi>,
     /// The text spectrum's levels, smoothed, one for each channel of a module.
     channel_levels: Vec<crate::text_spectrum::Smoothed>,
@@ -287,7 +287,7 @@ fn stream<T: SizedSample + FromSample<f32>>(device: &cpal::Device, config: &cpal
 
 /// What a file is to be played as: a module, or a sound file.
 pub fn playable(head: &[u8], name: &str) -> bool {
-    crate::midi_file::looks_like(head) || crate::midi_file::named_as_midi(name) || crate::tracker::pc_format(head).is_some() || crate::protracker::has_module_tag(head) || crate::protracker::named_as_module(name) || crate::sound::recognised(head, name) || crate::chiptune::recognised(head, name) || crate::chiptune::is_vgm_or_ay(head, name) || crate::chiptune::is_sndh(name)
+    crate::midi_file::looks_like(head) || crate::midi_file::named_as_midi(name) || crate::tracker::pc_format(head).is_some() || crate::protracker::has_module_tag(head) || crate::protracker::named_as_module(name) || crate::sound::recognised(head, name) || crate::chiptune::recognised(head, name) || crate::chiptune::is_vgm_ay_or_tfmx(head, name) || crate::chiptune::is_sndh(name)
 }
 
 impl Music {
@@ -306,7 +306,7 @@ impl Music {
         if chiptune::is_sndh(name) {
             return Err(chiptune::sndh_says());
         }
-        let chip_file = if chiptune::recognised(&bytes[..bytes.len().min(0x80)], name) || chiptune::is_vgm_or_ay(&bytes[..bytes.len().min(0x80)], name) {
+        let chip_file = if chiptune::recognised(&bytes[..bytes.len().min(0x80)], name) || chiptune::is_vgm_ay_or_tfmx(&bytes[..bytes.len().min(0x80)], name) {
             chiptune::use_kept_songlengths();
             Some(Arc::new(chiptune::open(&bytes, name)?))
         } else {
@@ -318,7 +318,7 @@ impl Music {
 
     /// Starts a file with no speakers, for a picture: the window mixes what it shows, as the sound would be.
     pub(super) fn start_silent(doc: u64, bytes: Vec<u8>, name: &str) -> Result<Music, String> {
-        let chip_file = if chiptune::recognised(&bytes[..bytes.len().min(0x80)], name) || chiptune::is_vgm_or_ay(&bytes[..bytes.len().min(0x80)], name) { Some(Arc::new(chiptune::open(&bytes, name)?)) } else { None };
+        let chip_file = if chiptune::recognised(&bytes[..bytes.len().min(0x80)], name) || chiptune::is_vgm_ay_or_tfmx(&bytes[..bytes.len().min(0x80)], name) { Some(Arc::new(chiptune::open(&bytes, name)?)) } else { None };
         Self::start_on(doc, bytes, name, None, chip_file)
     }
 
@@ -693,7 +693,7 @@ impl Limoniter {
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         self.music = None;
         self.theme_music.preview = None;
-        let mut music = Music::start(PREVIEW, bytes, &name)?;
+        let mut music = Music::start(PREVIEW, chiptune::with_its_samples(Some(path), bytes), &name)?;
         music.file = crate::play_link::FileId::now(path);
         self.music = Some(music);
         Ok(())
@@ -722,7 +722,7 @@ impl Limoniter {
 
     /// For a picture: the file in front playing with no speakers, from a time, as it would be a little way in.
     pub(super) fn play_silent_at(&mut self, seconds: f64) {
-        let bytes = self.front_bytes();
+        let bytes = self.front_song();
         let doc = &self.docs[self.active];
         match Music::start_silent(doc.id, bytes, &doc.name()) {
             Ok(mut music) => {
@@ -816,8 +816,7 @@ impl Limoniter {
     /// Starts the file in front playing, paused at a time: for pictures of the player.
     pub(super) fn play_music_at(&mut self, seconds: f64) {
         let doc = &self.docs[self.active];
-        let bytes = if doc.hex_mode { doc.hex.read(0, doc.hex.len()) } else { doc.text.encode(&doc.text.format, crate::codec::Lossy::Omit).unwrap_or_default() };
-        match Music::start(doc.id, bytes, &doc.name()) {
+        match Music::start(doc.id, self.front_song(), &doc.name()) {
             Ok(mut music) => {
                 music.seek(seconds);
                 lock(&music.shared).paused = true;
@@ -828,6 +827,12 @@ impl Limoniter {
     }
 
     /// The bytes of the file in front.
+    /// The file in front's bytes to play, with its samples if they're in a file beside it.
+    pub(super) fn front_song(&self) -> Vec<u8> {
+        let doc = &self.docs[self.active];
+        chiptune::with_its_samples(doc.path.as_deref().or(doc.unpacked_from.as_deref()), self.front_bytes())
+    }
+
     pub(super) fn front_bytes(&self) -> Vec<u8> {
         let doc = &self.docs[self.active];
         if doc.hex_mode { doc.hex.read(0, doc.hex.len()) } else { doc.text.encode(&doc.text.format, crate::codec::Lossy::Omit).unwrap_or_default() }
@@ -847,12 +852,13 @@ impl Limoniter {
         }
         let doc = &self.docs[self.active];
         let version = doc.text.version();
-        let module = match self.music_is_module {
-            Some((id, v, module)) if id == doc.id && v == version => module,
+        let (module, tfmx) = match self.music_is_module {
+            Some((id, v, module, tfmx)) if id == doc.id && v == version => (module, tfmx),
             _ => {
-                let module = crate::music_export::is_module(&self.front_bytes(), &name);
-                self.music_is_module = Some((self.docs[self.active].id, version, module));
-                module
+                let bytes = self.front_bytes();
+                let kinds = (crate::music_export::is_module(&bytes, &name), crate::chiptune::tfmx::recognised(&bytes));
+                self.music_is_module = Some((self.docs[self.active].id, version, kinds.0, kinds.1));
+                kinds
             }
         };
         if module && ui.button(crate::i18n::tr("Restore its samples…")).on_hover_text(crate::i18n::tr("Restore the module's 8-bit samples to 16 bits, listen to them before and after, and save them")).clicked() {
@@ -868,6 +874,15 @@ impl Limoniter {
         }
         if module && !self.front_is_midi() && ui.button(crate::i18n::tr("Open in the piano roll")).on_hover_text(crate::i18n::tr("Its notes, with a track for each instrument, as a song of their own")).clicked() {
             self.pending_command = Some(super::Command::EditInRoll);
+        }
+        if tfmx {
+            let song = chip_choice.as_ref().map_or(0, |choice| choice.0);
+            if ui.button(crate::i18n::tr("Edit as an AAA Amiga song")).on_hover_text(crate::i18n::tr("Make the chosen song into an 8-track one for the AAA Amiga to edit in the tracker, with its macros as the instruments' programs")).clicked() {
+                self.tfmx_to_tracker(song);
+            }
+            if ui.button(crate::i18n::tr("Export for the AAA Amiga\u{2026}")).on_hover_text(crate::i18n::tr("Save the chosen song just as it plays, every tick of it, with a 68030 replayer for your own programs")).clicked() {
+                self.tfmx_export(song);
+            }
         }
         let sound_file = !module && chip_choice.is_none() && std::path::Path::new(&name).extension().is_some_and(|e| crate::sound::ENDINGS.contains(&e.to_string_lossy().to_ascii_lowercase().as_str()));
         if sound_file && ui.button(crate::i18n::tr("Edit in the sound editor")).on_hover_text(crate::i18n::tr("Open it in Limoniter's sound editor to cut, change, convert and save it")).clicked() {
@@ -907,7 +922,7 @@ impl Limoniter {
         if !ours {
             ui.horizontal(|ui| {
                 if ui.button(crate::i18n::tr("\u{25B6} Play")).on_hover_text(crate::i18n::tr("Play it through the computer's speakers")).clicked() {
-                    let bytes = self.front_bytes();
+                    let bytes = self.front_song();
                     match Music::start(id, bytes, &name) {
                         Ok(mut music) => {
                             music.file = file_id;
@@ -1472,7 +1487,7 @@ fn chip_track(info: &chiptune::Info) -> crate::decade_display::Track {
 pub(super) fn display_for(bytes: &[u8], name: &str) -> super::music_display::Display {
     let mut display = super::music_display::Display::default();
     let head = &bytes[..bytes.len().min(0x80)];
-    if chiptune::recognised(head, name) || chiptune::is_vgm_or_ay(head, name) {
+    if chiptune::recognised(head, name) || chiptune::is_vgm_ay_or_tfmx(head, name) {
         if let Ok(file) = chiptune::open(bytes, name) {
             display.looks.set_track(chip_track(&file.info));
         }

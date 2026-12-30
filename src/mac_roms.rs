@@ -5,6 +5,7 @@
 //! model's battery keeps.
 
 use crate::mac_machine::Model;
+use crate::mac_machine::v8::Monitor;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -22,13 +23,21 @@ pub struct Rom {
 }
 
 /// Those known, the preferred first for each model.
-pub const KNOWN: [Rom; 8] = [
+pub const KNOWN: [Rom; 16] = [
     Rom { sum: 0x4D1F_8172, name: "Macintosh Plus, version 3", bytes: 0x2_0000, models: &[Model::Plus] },
     Rom { sum: 0x4D1E_EAE1, name: "Macintosh Plus, version 2", bytes: 0x2_0000, models: &[Model::Plus] },
     Rom { sum: 0x4D1E_EEE1, name: "Macintosh Plus, version 1", bytes: 0x2_0000, models: &[Model::Plus] },
     Rom { sum: 0xB2E3_62A8, name: "Macintosh SE", bytes: 0x4_0000, models: &[Model::Se] },
     Rom { sum: 0xB306_E171, name: "Macintosh SE FDHD", bytes: 0x4_0000, models: &[Model::Se] },
+    Rom { sum: 0x9722_1136, name: "Macintosh SE/30", bytes: 0x4_0000, models: &[Model::Se30] },
+    Rom { sum: 0x368C_ADFE, name: "Macintosh IIci", bytes: 0x8_0000, models: &[Model::Iici] },
     Rom { sum: 0xA49F_9914, name: "Macintosh Classic", bytes: 0x8_0000, models: &[Model::Classic] },
+    Rom { sum: 0x350E_ACF0, name: "Macintosh LC", bytes: 0x8_0000, models: &[Model::Lc] },
+    Rom { sum: 0x35C2_8F5F, name: "Macintosh LC II", bytes: 0x8_0000, models: &[Model::Lc2] },
+    Rom { sum: 0x3193_670E, name: "Macintosh Classic II", bytes: 0x8_0000, models: &[Model::Classic2] },
+    Rom { sum: 0xECD9_9DC0, name: "Macintosh Color Classic", bytes: 0x10_0000, models: &[Model::ColorClassic] },
+    Rom { sum: 0xECBB_C41C, name: "Macintosh LC III", bytes: 0x10_0000, models: &[Model::Lc3] },
+    Rom { sum: 0xEC90_4829, name: "Macintosh LC III, a later one", bytes: 0x10_0000, models: &[Model::Lc3] },
     Rom { sum: 0x28BA_4E50, name: "Macintosh 512K", bytes: 0x1_0000, models: &[Model::Mac512, Model::Mac128] },
     Rom { sum: 0x28BA_61CE, name: "Macintosh 128K", bytes: 0x1_0000, models: &[Model::Mac128, Model::Mac512] },
 ];
@@ -36,15 +45,19 @@ pub const KNOWN: [Rom; 8] = [
 /// How much is read of what was chosen: nobody's folder of ROMs has this many.
 const MOST_FILES: usize = 1000;
 
-/// The words of a ROM after its first two, added up. The second half of the Classic's, with the disk in it, isn't counted.
+/// The words of a ROM after its first two, added up.
 fn sum(image: &[u8]) -> u32 {
-    image[..image.len().min(0x4_0000)].as_chunks::<2>().0.iter().skip(2).fold(0, |sum, word| sum.wrapping_add(u32::from(u16::from_be_bytes(*word))))
+    image.as_chunks::<2>().0.iter().skip(2).fold(0, |sum, word| sum.wrapping_add(u32::from(u16::from_be_bytes(*word))))
 }
 
 /// Which ROM this is, if it's one that's known and whole.
 pub fn identify(image: &[u8]) -> Option<&'static Rom> {
     let first = u32::from_be_bytes(*image.first_chunk()?);
-    KNOWN.iter().find(|rom| rom.sum == first && rom.bytes == image.len()).filter(|_| sum(image) == first)
+    KNOWN.iter().find(|rom| rom.sum == first && rom.bytes == image.len()).filter(|rom| {
+        // The second half of the Classic's, with the disk in it, isn't counted.
+        let counted = if rom.models == [Model::Classic] { 0x4_0000 } else { image.len() };
+        sum(&image[..counted]) == first
+    })
 }
 
 fn could_be_a_rom(size: usize) -> bool {
@@ -105,6 +118,8 @@ pub struct Chosen {
     pub model: Option<Model>,
     /// The memory in K.
     pub kilobytes: Option<usize>,
+    /// The screen of a Mac that has a choice of them.
+    pub screen: Option<Monitor>,
     /// The hard disk that's in, if there's one: Limoniter's own, or an image of the person's.
     pub hard_disk: Option<PathBuf>,
     /// The floppies last put in the drives of the Mac that has a tab of its own.
@@ -125,6 +140,9 @@ impl Chosen {
         if let Some(kilobytes) = self.kilobytes {
             text += &format!("kilobytes={kilobytes}\n");
         }
+        if let Some(screen) = self.screen {
+            text += &format!("screen={}\n", screen.id());
+        }
         if let Some(disk) = &self.hard_disk {
             text += &format!("hard-disk={}\n", disk.display());
         }
@@ -144,6 +162,7 @@ impl Chosen {
                 "using" => chosen.using = known(value),
                 "model" => chosen.model = Model::ALL.into_iter().find(|m| m.id() == value),
                 "kilobytes" => chosen.kilobytes = value.parse().ok(),
+                "screen" => chosen.screen = Monitor::ALL.into_iter().find(|m| m.id() == value),
                 "hard-disk" if !value.is_empty() => chosen.hard_disk = Some(value.into()),
                 "floppy" if !value.is_empty() => chosen.floppies[0] = Some(value.into()),
                 "second-floppy" if !value.is_empty() => chosen.floppies[1] = Some(value.into()),
@@ -286,17 +305,19 @@ pub fn read(rom: &Rom) -> Result<Arc<Vec<u8>>, String> {
     Ok(image)
 }
 
-fn battery_file(model: Model) -> Option<PathBuf> {
-    own_file(&format!("mac-pram-{}.bin", model.id()))
+/// The file for it: beside the settings, or in a saved machine's own folder.
+fn battery_file(model: Model, folder: Option<&Path>) -> Option<PathBuf> {
+    let name = format!("mac-pram-{}.bin", model.id());
+    folder.map_or_else(|| own_file(&name), |folder| Some(folder.join(&name)))
 }
 
 /// What a model's battery has kept: nothing the first time, when its ROM puts the usual settings there.
-pub fn battery(model: Model) -> Option<[u8; 256]> {
-    std::fs::read(battery_file(model)?).ok()?.try_into().ok()
+pub fn battery(model: Model, folder: Option<&Path>) -> Option<[u8; 256]> {
+    std::fs::read(battery_file(model, folder)?).ok()?.try_into().ok()
 }
 
-pub fn keep_battery(model: Model, memory: &[u8; 256]) {
-    if let Some(file) = battery_file(model) {
+pub fn keep_battery(model: Model, folder: Option<&Path>, memory: &[u8; 256]) {
+    if let Some(file) = battery_file(model, folder) {
         let _ = std::fs::create_dir_all(file.parent().expect("in a folder"));
         let _ = std::fs::write(file, memory);
     }

@@ -89,6 +89,7 @@ impl Limoniter {
             SessionKind::Archimedes { machine, .. } => machine.heard(),
             SessionKind::Mac { machine, .. } => machine.heard(),
             SessionKind::Pc { machine, .. } => machine.heard(),
+            SessionKind::Amiga { machine, .. } => machine.heard(),
             _ => false,
         })
     }
@@ -113,6 +114,7 @@ impl Limoniter {
                 SessionKind::Archimedes { machine, .. } => machine.hush(on),
                 SessionKind::Mac { machine, .. } => machine.hush(on),
                 SessionKind::Pc { machine, .. } => machine.hush(on),
+                SessionKind::Amiga { machine, .. } => machine.hush(on),
                 _ => {}
             }
         }

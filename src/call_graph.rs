@@ -105,6 +105,10 @@ pub fn call_target(cpu: Cpu, bytes: &[u8], address: i64) -> Option<i64> {
             0x4F => Some(0xFF00 | byte(1)?),
             _ => None,
         },
+        Cpu::Dsp3210 => {
+            let word = u32::from_be_bytes(bytes.get(..4)?.try_into().ok()?);
+            matches!(word >> 26, 0x04 | 0x38..0x40).then(|| limoniter_dsp3210::rules::Facts::of(word, address as u32).target.map(i64::from))?
+        }
         Cpu::M6809 => match bytes.first()? {
             0xBD => word_be(1),
             0x8D => Some(address + 2 + i64::from(*bytes.get(1)? as i8)),
@@ -314,6 +318,8 @@ mod tests {
         assert_eq!(call_target(Cpu::Spc700, &[0x3F, 0x00, 0x08], 0x200), Some(0x0800));
         assert_eq!(call_target(Cpu::Spc700, &[0x4F, 0x20], 0x200), Some(0xFF20));
         assert_eq!(call_target(Cpu::Spc700, &[0x01], 0x200), None);
+        let call = limoniter_dsp3210::asm::assemble("pccall there (r18)\nnop\nthere: nop", 0x5003_F220).unwrap().bytes;
+        assert_eq!(call_target(Cpu::Dsp3210, &call, 0x5003_F220), Some(0x5003_F228));
     }
 
     #[test]

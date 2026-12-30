@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>12. Genlock · The AAA Programming Manual</title>
+  <meta name="description" content="A genlock puts the Amiga&#x27;s picture over a video.">
+  <link rel="canonical" href="https://limoniter.com/aaa-manual/12-genlock.html">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://limoniter.com/aaa-manual/12-genlock.html">
+  <meta property="og:site_name" content="Limoniter">
+  <meta property="og:title" content="12. Genlock · The AAA Programming Manual">
+  <meta property="og:description" content="A genlock puts the Amiga&#x27;s picture over a video.">
+  <meta property="og:image" content="https://limoniter.com/images/social.png">
+  <link rel="icon" type="image/png" href="../images/icon.png">
+  <link rel="stylesheet" href="../css/style.css">
+  <script src="../js/main.js" defer></script>
+</head>
+<body>
+  <!-- Made from data/aaa-manual/12-genlock.md by tools/make-howtocode.py. Change that file, not this one. -->
+  <a class="skip" href="#main">Skip to the content</a>
+
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="../index.html">
+        <img src="../images/icon.png" alt="" width="32" height="32">
+        <span>Limoniter</span>
+      </a>
+      <button class="menu-button" aria-expanded="false" aria-controls="nav">Menu</button>
+      <nav id="nav" class="nav">
+        <a href="../index.html#ide">IDE</a>
+        <a href="../index.html#features">Everyday work</a>
+        <a href="../index.html#retro">Older computers</a>
+        <a href="../index.html#machines">Machines</a>
+        <a href="../index.html#send">Send to device</a>
+        <a href="../index.html#screens">Screenshots</a>
+        <a href="../index.html#get">Download</a>
+        <a href="../whats-new.html">What's new</a>
+        <a href="index.html">Guide</a>
+        <a href="https://github.com/jolyonralph/limoniter" class="nav-github">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="section article guide">
+    <div class="wrap guide-layout">
+      <nav class="guide-pages" aria-label="The guide">
+        <p class="guide-pages-title">The AAA Programming Manual</p>
+        <ol>
+<li><a href="index.html">The AAA Programming Manual</a></li>
+<li><a href="01-introduction.html">1. Introduction</a></li>
+<li><a href="02-the-machine.html">2. The machine</a></li>
+<li><a href="03-a-first-program.html">3. A first program, with the system</a></li>
+<li><a href="04-drawing-and-pixels.html">4. Drawing and pixels</a></li>
+<li><a href="05-programs-for-every-amiga.html">5. Programs for every Amiga</a></li>
+<li><a href="06-taking-the-hardware.html">6. Taking the hardware</a></li>
+<li><a href="07-the-display.html">7. The display</a></li>
+<li><a href="08-the-copper.html">8. The copper</a></li>
+<li><a href="09-the-blitter.html">9. The blitter</a></li>
+<li><a href="10-sprites-and-the-overlay.html">10. Sprites and the overlay</a></li>
+<li><a href="11-sound.html">11. Sound</a></li>
+<li><a href="12-genlock.html" aria-current="page">12. Genlock</a></li>
+<li><a href="13-discs-and-disks.html">13. Discs and disks</a></li>
+<li><a href="14-the-dsp.html">14. The DSP3210</a></li>
+<li><a href="15-speed-and-timing.html">15. Speed and timing</a></li>
+<li><a href="16-converting-aa-games-and-demos.html">16. Converting AA games and demos</a></li>
+<li><a href="17-registers.html">17. Index of registers</a></li>
+<li><a href="18-calls.html">18. Index of calls</a></li>
+<li><a href="19-what-isnt-certain.html">19. What isn&#x27;t certain</a></li>
+        </ol>
+      </nav>
+      <div class="guide-page">
+        <p class="back"><a href="../index.html">‹ Limoniter</a></p>
+        <h1>12. Genlock</h1>
+        <div class="article-lead">
+<p>A genlock puts the Amiga's picture over a video. AAA can say which pixels let it through better than any Amiga before.</p>
+<p>In Limoniter, switch the genlock on in the Amiga's panel, and give it an MP4 or another video. It plays round and round.</p>
+        </div>
+<nav class="contents" aria-label="On this page">
+<ul>
+<li><a href="#what-it-needs">What it needs</a></li>
+<li><a href="#which-pixels">Which pixels</a></li>
+<li><a href="#an-example">An example</a></li>
+<li><a href="#what-isn-t-emulated">What isn't emulated</a></li>
+</ul>
+</nav>
+<h2 id="what-it-needs">What it needs</h2>
+<ul><li><strong>A television's timing.</strong> The Amiga's beam has to follow the video's, so it's a PAL or NTSC screen. That's <code>TELEVISION equ 1</code> for <code>start.i</code>. A VGA mode can't be genlocked.</li><li>Nothing else. The chips always say which pixels are holes, and a genlock listens if there's one.</li></ul>
+<h2 id="which-pixels">Which pixels</h2>
+<p>By default, the background: pen 0. That's what older Amigas had, and it's awkward, for there's black in most pictures. There are three better ways:</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col"></th>
+<th scope="col"></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row"><strong>By pen</strong></th>
+<td><code>BPLCON2</code> bit 10 on, and then bit 31 of each colour in the table says whether it's a hole</td>
+</tr>
+<tr>
+<th scope="row"><strong>By plane</strong></th>
+<td><code>BPLCON2</code> bit 11 on, and bits 14 to 12 say which plane. Planes only</td>
+</tr>
+<tr>
+<th scope="row"><strong>By pixel</strong></th>
+<td>in the 16-bit kind, the top bit of the pixel</td>
+</tr>
+</tbody></table></div>
+<p>And in <code>BPLCON3</code>, bit 4 keeps the border solid and bit 2 turns the whole thing off.</p>
+<p>By pen is the one to use. Every pen can be a hole, or not, and it's one bit to change. Fade a title in by turning its pens solid, one by one.</p>
+<p>By pixel is for pictures of 16 bits. It's the one kind that can have any colour solid beside any colour not.</p>
+<h2 id="an-example">An example</h2>
+<p><a href="examples/ch12_genlock.s"><code>examples/ch12_genlock.s</code></a> is a title strip with a hole that goes to and fro in it.</p>
+<figure class="guide-shot"><img src="images/genlock.png" alt="A blue strip with a disc in it, on purple" loading="lazy"></figure>
+<p>There's no genlock in this picture, so you see the colours of what would be holes: purple and pink.</p>
+<div class="code-block"><pre><code>KEY	equ	1&lt;&lt;31
+
+	move.l	#KEY|$602060,COLORNW(a5)	; pen 0: a hole
+	move.l	#KEY|$A040A0,COLORNW+4(a5)	; and pen 1
+	...
+	CWORD	BPLCON2,#$0400			; by the table's bits
+	CWORD	BPLCON3,#HALF8|$0010		; and the border's solid</code></pre></div>
+<p><strong>Give your holes a colour that you'd notice</strong>, as here. It's how you see them with no genlock.</p>
+<h2 id="what-isn-t-emulated">What isn't emulated</h2>
+<p>There's no partly clear: a pixel is the video's or yours. That's the chips and not Limoniter. Grabbing the video's frames into memory isn't there, and neither is a delay that the document lets you set for the signal.</p>
+<p>---</p>
+        <nav class="pager" aria-label="Back and next">
+<a class="pager-back" href="11-sound.html"><span>Back</span>11. Sound</a>
+<a class="pager-next" href="13-discs-and-disks.html"><span>Next</span>13. Discs and disks</a>
+        </nav>
+      </div>
+    </div>
+  </main>
+
+  <footer class="bottom">
+    <div class="wrap bottom-inner">
+      <p><img src="../images/icon.png" alt="" width="20" height="20"> The AAA Programming Manual is CC0: copy it, change it, use it for anything. Limoniter is free software under the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>.</p>
+      <p><a href="../index.html#name">Why is it called Limoniter?</a> · <a href="https://github.com/jolyonralph/limoniter">GitHub</a> · <a href="../features.html">Full feature list</a> · <a href="../formats.html">File formats</a> · <a href="../whats-new.html">What's new</a> · <a href="../compare.html">How it compares</a></p>
+    </div>
+  </footer>
+
+  <dialog class="lightbox" aria-label="Screenshot">
+    <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    <img alt="">
+  </dialog>
+</body>
+</html>

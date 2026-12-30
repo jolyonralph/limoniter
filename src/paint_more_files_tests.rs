@@ -91,7 +91,9 @@ fn the_export_boxes_draw_and_what_they_cannot_make_is_not_offered() {
     let (mut app, ctx) = app_on("amiga-lores-pal");
     assert!(!app.paint_can(paint_host::PaintAct::ExportSprites), "32 colours are too many for sprites");
     assert!(!app.paint_can(paint_host::PaintAct::ExportSham), "a SHAM picture is made from HAM6");
-    for state in [MoreState::svg(), MoreState::pdf(), MoreState::disk("pic"), MoreState::sprites("pic")] {
+    let page = app.docs[app.active].paint.as_deref().unwrap().editor.page.clone();
+    let wide = crate::paint::page::Page::new(crate::paint::format::preset("amiga-aaa-sprite-128").unwrap());
+    for state in [MoreState::svg(), MoreState::pdf(), MoreState::disk("pic"), MoreState::sprites(&page, "pic"), MoreState::sprites(&wide, "pic")] {
         app.open_paint_more(state);
         assert!(app.paint_box.is_some());
         frame(&mut app, &ctx);

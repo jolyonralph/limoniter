@@ -53,10 +53,10 @@ pub fn is_sound_file(path: &std::path::Path) -> bool {
 /// Whether a file's ending is a module's or a chip song's.
 pub fn is_module_file(path: &std::path::Path) -> bool {
     let ending = path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase();
-    MODULES.contains(&ending.as_str())
+    MODULES.contains(&ending.as_str()) || path.file_name().is_some_and(|name| crate::chiptune::tfmx::named_as_music(&name.to_string_lossy()))
 }
 
-const MODULES: [&str; 10] = ["mod", "xm", "s3m", "it", "sid", "ym", "sndh", "vgm", "vgz", "ay"];
+const MODULES: [&str; 19] = ["mod", "xm", "a8m", "s3m", "it", "med", "mmd0", "mmd1", "mmd2", "mmd3", "sid", "ym", "sndh", "vgm", "vgz", "ay", "mdat", "tfx", "tfmx"];
 
 /// The tags' cover shrunk to icon size: the front cover, or else the first picture.
 pub fn thumbnail(bytes: &[u8]) -> Option<crate::cover_art::Small> {

@@ -39,8 +39,8 @@ const fn known(version: u16, revision: u16, size: usize, file: &'static str, nam
     Known { version, revision, size, file, name, model, by_model, rank }
 }
 
-/// The Kickstarts PUAE looks for by name. The 3.0 and 3.1 ROMs of the A4000 have the same version as the A1200's
-/// and can't be told apart by it, so those are taken for the A1200's. The CD32's extended ROM has no header and
+/// The Kickstarts PUAE looks for by name. The 3.0 and 3.1 ROMs of the A3000 and A4000 have the same version as the A1200's,
+/// so those are told by what's in them (`for_which`). The CD32's extended ROM has no header and
 /// is refused.
 pub const KNOWN: &[Known] = &[
     known(34, 5, SIZE_256, "kick34005.A500", "Kickstart 1.3 (A500, A1000, A2000)", "A500", true, 0),
@@ -53,6 +53,12 @@ pub const KNOWN: &[Known] = &[
     known(32, 34, SIZE_256, "kick32034.A1000", "Kickstart 1.1 PAL (A1000)", "A500", false, 7),
     known(31, 34, SIZE_256, "kick31034.A1000", "Kickstart 1.1 NTSC (A1000)", "A500", false, 8),
     known(40, 60, SIZE_512, "kick40060.CD32", "Kickstart 3.1 (CD32)", "CD32", true, 9),
+    // These are for Limoniter's own big Amigas: PUAE has no model for them.
+    known(40, 68, SIZE_512, "kick40068.A3000", "Kickstart 3.1 (A3000)", "", false, 10),
+    known(46, 143, SIZE_512, "kick46143.A3000", "Kickstart 3.1.4 (A3000)", "", false, 11),
+    known(40, 68, SIZE_512, "kick40068.A4000", "Kickstart 3.1 (A4000)", "", false, 12),
+    known(39, 106, SIZE_512, "kick39106.A4000", "Kickstart 3.0 (A4000)", "", false, 13),
+    known(46, 143, SIZE_512, "kick46143.A4000", "Kickstart 3.1.4 (A4000)", "", false, 14),
 ];
 
 /// A Kickstart that was recognised, with the bytes to write for it.
@@ -71,11 +77,26 @@ pub fn recognise(bytes: &[u8], keys: &[Vec<u8>]) -> Result<Rom, String> {
     known_for(crate::amiga_run::open_rom(bytes, keys)?)
 }
 
+/// The big machine a Kickstart's for, as its file's name ends, if it's for one: the module that looks after what only
+/// that has is named in it. The A4000's are known by their checksums as well.
+fn for_which(bytes: &[u8]) -> Option<&'static str> {
+    let names = |name: &[u8]| bytes.windows(name.len()).any(|part| part == name);
+    if names(b"A3000 bonus") {
+        Some(".A3000")
+    } else if names(b"A4000 bonus") || crate::amiga_run::is_for_a4000(bytes) {
+        Some(".A4000")
+    } else {
+        None
+    }
+}
+
 /// What PUAE calls an opened Kickstart, by its version and revision.
 fn known_for(rom: crate::amiga_run::OpenedRom) -> Result<Rom, String> {
     let (version, revision) = (rom.version, rom.revision);
-    let Some(known) = KNOWN.iter().find(|k| k.version == version && k.revision == revision) else {
-        return Err(crate::i18n::tf!("It's a Kickstart, version {version}.{revision}, but not one PUAE looks for (it takes 1.1 to 3.1 for the A500, A600, A1200 and CD32)."));
+    let which = for_which(&rom.bytes);
+    let suits = |file: &str| which.map_or(!file.ends_with(".A3000") && !file.ends_with(".A4000"), |ending| file.ends_with(ending));
+    let Some(known) = KNOWN.iter().find(|k| k.version == version && k.revision == revision && suits(k.file)) else {
+        return Err(crate::i18n::tf!("It's a Kickstart, version {version}.{revision}, but not one PUAE looks for or Limoniter's own Amigas do (1.1 to 3.1 for the A500, A600, A1200 and CD32, and 3.0 to 3.1.4 for the A3000 and A4000)."));
     };
     if known.size != rom.bytes.len() {
         return Err(crate::i18n::tf!("It's Kickstart {version}.{revision}, but not the size that one is ({} bytes), so it's damaged or not a whole ROM.", known.size));
@@ -134,7 +155,7 @@ pub struct Choice {
 /// The model and Kickstart option to use, given the Kickstarts installed: the best liked one, or AROS if there are
 /// none and it's wanted. None if there's nothing to run on.
 pub fn choose(have: &[Installed], aros: bool) -> Option<Choice> {
-    if let Some(best) = have.iter().min_by_key(|i| i.rank) {
+    if let Some(best) = have.iter().filter(|i| !i.model.is_empty()).min_by_key(|i| i.rank) {
         let kickstart = if best.by_model { "auto".to_string() } else { best.file.to_string() };
         return Some(Choice { model: best.model.to_string(), kickstart, why: crate::i18n::tf!("{} (PUAE's {} model)", best.name, best.model) });
     }
@@ -526,5 +547,15 @@ mod tests {
         assert!(found[0].zipped && !found[1].zipped);
         assert_eq!(found[1].inside.as_ref().unwrap().1.bytes, a4000);
         let _ = std::fs::remove_dir_all(home);
+    }
+
+    #[test]
+    fn an_a3000s_kickstart_is_told_from_an_a1200s_and_is_not_puaes() {
+        let mut rom = made_up(SIZE_512, 40, 68);
+        rom[0x4000..0x400B].copy_from_slice(b"A3000 bonus");
+        let known = recognise(&rom, &[]).unwrap().known;
+        assert_eq!(known.file, "kick40068.A3000");
+        assert_eq!(choose(&[Installed::from(known)], false), None);
+        assert!(recognise(&made_up(SIZE_512, 46, 143), &[]).is_err(), "3.1.4 for some other Amiga");
     }
 }

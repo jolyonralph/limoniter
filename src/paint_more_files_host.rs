@@ -29,8 +29,19 @@ pub(super) struct IconBox {
     matching: Option<Make>,
 }
 
+/// Whose sprites they are: AAA's have control words of their own, and widths.
+#[derive(Clone, Copy, PartialEq)]
+enum SpriteChips {
+    Ocs,
+    Aga,
+    Aaa,
+}
+
 pub(super) struct SpriteBox {
-    aga: bool,
+    chips: SpriteChips,
+    /// For AAA's, how many pixels across, and whether they're as fine as high resolution's.
+    wide: usize,
+    fine: bool,
     source: bool,
     label: String,
 }
@@ -78,8 +89,11 @@ impl MoreState {
         MoreState::Icon(IconBox { path, make, matching: icon_file::make_for_format(&page.format) })
     }
 
-    pub(super) fn sprites(stem: &str) -> MoreState {
-        MoreState::Sprites(SpriteBox { aga: false, source: false, label: if stem.is_empty() { "sprite".into() } else { stem.to_string() } })
+    pub(super) fn sprites(page: &Page, stem: &str) -> MoreState {
+        // AAA's pictures begin as AAA's sprites, of the width that one of them would do for.
+        let chips = if page.format.group == "Amiga AAA" { SpriteChips::Aaa } else { SpriteChips::Ocs };
+        let wide = sprite_out::AAA_WIDTHS.into_iter().find(|&wide| wide >= page.width).unwrap_or(128);
+        MoreState::Sprites(SpriteBox { chips, wide, fine: true, source: false, label: if stem.is_empty() { "sprite".into() } else { stem.to_string() } })
     }
 
     pub(super) fn svg() -> MoreState {
@@ -134,7 +148,7 @@ pub(super) fn more_ui(ui: &mut egui::Ui, state: &mut MoreState, page: &Page) -> 
         MoreState::Sprites(b) => {
             let fine = sprite_out::supports(page);
             if fine {
-                let n = page.width.div_ceil(16) * if page.palette.len() > 4 { 2 } else { 1 };
+                let n = if b.chips == SpriteChips::Aaa { sprite_out::aaa_count(page, b.wide) } else { page.width.div_ceil(16) * if page.palette.len() > 4 { 2 } else { 1 } };
                 let (w, h) = (page.width, page.height);
                 let attached = page.palette.len() > 4;
                 ui.label(if attached { tf!("{w} by {h} pixels: {n} sprites, attached in pairs for 15 colours.") } else { tf!("{w} by {h} pixels: {n} sprites, 3 colours each.") });
@@ -149,10 +163,20 @@ pub(super) fn more_ui(ui: &mut egui::Ui, state: &mut MoreState, page: &Page) -> 
                 ui.selectable_value(&mut b.source, true, tr("Assembler source (dc.w)"));
             });
             ui.horizontal(|ui| {
-                ui.label(tr("Colour registers for"));
-                ui.selectable_value(&mut b.aga, false, tr("OCS and ECS"));
-                ui.selectable_value(&mut b.aga, true, tr("AGA"));
+                ui.label(tr("Made for"));
+                ui.selectable_value(&mut b.chips, SpriteChips::Ocs, tr("OCS and ECS"));
+                ui.selectable_value(&mut b.chips, SpriteChips::Aga, tr("AGA"));
+                ui.selectable_value(&mut b.chips, SpriteChips::Aaa, "AAA");
             });
+            if b.chips == SpriteChips::Aaa {
+                ui.horizontal(|ui| {
+                    ui.label(tr("Pixels wide"));
+                    for wide in sprite_out::AAA_WIDTHS {
+                        ui.selectable_value(&mut b.wide, wide, wide.to_string());
+                    }
+                    ui.checkbox(&mut b.fine, tr("Fine pixels")).on_hover_text(tr("As small as those of 640x480. Otherwise each is two of them across, for 320x240."));
+                });
+            }
             if b.source {
                 ui.horizontal(|ui| {
                     ui.label(tr("Label"));
@@ -326,6 +350,7 @@ impl Limoniter {
                     let label = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
                     let bytes = adf_save::blank_disk(crate::media::write::Blank::AmigaDdFfs, &label);
                     if self.paint_put(&path, Ok(bytes.clone())) {
+                        crate::own_disks::add(&path);
                         d.folders.clear();
                         d.disk = Some((path, bytes));
                     }
@@ -358,9 +383,15 @@ impl Limoniter {
 
     fn paint_sprites_save(&mut self, index: usize, s: &SpriteBox) -> bool {
         let stem = self.paint_stem(index);
-        let chipset = if s.aga { Chipset::Aga } else { Chipset::Ocs };
+        let chipset = if s.chips == SpriteChips::Aga { Chipset::Aga } else { Chipset::Ocs };
         let Some(page) = self.paint_page_of(index) else { return false };
-        let (bytes, ending, filter) = if s.source { (sprite_out::source(page, chipset, &s.label).map(String::into_bytes), "s", "Assembler source") } else { (sprite_out::binary(page, chipset), "spr", "Amiga sprite data") };
+        let (ending, filter) = if s.source { ("s", "Assembler source") } else { ("spr", "Amiga sprite data") };
+        let bytes = match (s.chips == SpriteChips::Aaa, s.source) {
+            (true, true) => sprite_out::aaa_source(page, s.wide, s.fine, &s.label).map(String::into_bytes),
+            (true, false) => sprite_out::aaa(page, s.wide, s.fine).map(|sprites| sprites.concat()),
+            (false, true) => sprite_out::source(page, chipset, &s.label).map(String::into_bytes),
+            (false, false) => sprite_out::binary(page, chipset),
+        };
         let Some(path) = self.paint_ask_path("Save Amiga sprites", &if stem.is_empty() { "sprite".into() } else { stem }, ending, filter) else { return false };
         self.paint_put(&path, bytes)
     }

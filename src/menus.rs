@@ -692,6 +692,8 @@ pub(super) const AMIGA: &[Entry] = &[
             Line,
             Item("How To Code: writing Amiga demos", Command::HowToCode),
             Item("Copy How To Code's examples to a folder\u{2026}", Command::HowToCodeExamples),
+            Item("The AAA Programming Manual", Command::AaaManual),
+            Item("Copy the AAA manual's examples to a folder\u{2026}", Command::AaaManualExamples),
         ];
 
 pub(super) const ATARI_2600: &[Entry] = &[
@@ -985,8 +987,8 @@ pub(super) const BRAINFILE: &[Entry] = &[Item("Get it\u{2026}", Command::GetBrai
 
 pub(super) const SEND_TO: &[Entry] = &[Entry::Live("Devices", Live::Devices), Line, Keyed("Send again", Command::SendAgain, "Ctrl+Alt+S"), Keyed("Send and run on the Next", Command::SendAndRun, "Ctrl+Shift+Alt+S"), Item("Manage devices\u{2026}", Command::ManageDevices)];
 
-/// The three How To Code guides, in Retro and in Help.
-pub(super) const HOW_TO_CODE: &[Entry] = &[Item("Writing Amiga demos", Command::HowToCode), Item("The ZX Spectrum", Command::HowToCodeSpectrum), Item("The Atari 2600", Command::HowToCode2600), Item("The BBC Micro and the Electron", Command::HowToCodeBbc)];
+/// The How To Code guides and the AAA manual, in Retro and in Help.
+pub(super) const HOW_TO_CODE: &[Entry] = &[Item("Writing Amiga demos", Command::HowToCode), Item("The AAA Programming Manual", Command::AaaManual), Item("The ZX Spectrum", Command::HowToCodeSpectrum), Item("The Atari 2600", Command::HowToCode2600), Item("The BBC Micro and the Electron", Command::HowToCodeBbc)];
 
 /// File, This file: the file in front itself, rather than its text.
 pub(super) const THIS_FILE: &[Entry] = &[
@@ -2684,6 +2686,8 @@ impl Limoniter {
             | Command::HowToCode2600Examples
             | Command::HowToCodeBbc
             | Command::HowToCodeBbcExamples
+            | Command::AaaManual
+            | Command::AaaManualExamples
             | Command::AutoDocs
             | Command::AmigaBootDisk
             | Command::AmigaNewProject
@@ -3202,7 +3206,14 @@ impl Limoniter {
             }
             Live::Machines => {
                 // What the file in front would run as, so each machine says whether it can take it.
-                let runnable = if self.no_file() { None } else { self.runnable_quietly().ok().flatten() };
+                let hard_disk = if self.no_file() {
+                    None
+                } else if self.amiga_hard_disk_in_front().is_some() || self.amiga_cd_in_front().is_some() {
+                    Some(super::run_host::Target::Amiga)
+                } else {
+                    self.pc_hard_disk_in_front().map(|_| super::run_host::Target::Pc)
+                };
+                let runnable = if self.no_file() || hard_disk.is_some() { None } else { self.runnable_quietly().ok().flatten() };
                 let mut targets = vec![(super::run_host::Target::BuiltIn, super::run_host::BUILT_IN_NAME.to_string(), Pick::RunOn(None)), (super::run_host::Target::BuiltIn2600, super::run_host::BUILT_IN_2600_NAME.to_string(), Pick::Command(Command::RunOnBuiltIn2600)), (super::run_host::Target::BuiltInVectrex, super::run_host::BUILT_IN_VECTREX_NAME.to_string(), Pick::Command(Command::RunOnBuiltInVectrex))];
                 // The file in front's machine, in Limoniter's window, when it has a libretro core.
                 if let Some(machine) = runnable.as_ref().map(|run| run.machine).filter(|m| crate::retro::core_for(*m).is_some()) {
@@ -3211,7 +3222,9 @@ impl Limoniter {
                 targets.extend((0..self.sends.devices.len()).map(|n| (super::run_host::Target::Device(n), self.sends.devices[n].name.clone(), Pick::RunOn(Some(n)))));
                 // With a file in front, every place that could take it is offered, the built-in machines made for
                 // it (the PC, the Mac, the Acorns...) first, as F9's box offers them.
-                if let Some(run) = runnable.as_ref() {
+                if let Some(machine) = hard_disk {
+                    targets = vec![(machine, self.target_name(machine), Pick::RunOnTarget(machine))];
+                } else if let Some(run) = runnable.as_ref() {
                     targets = self.targets_for(run).into_iter().map(|(target, name, _)| (target, name, Pick::RunOnTarget(target))).collect();
                 }
                 for (target, name, pick) in targets {

@@ -969,7 +969,7 @@ impl Limoniter {
                     PaintAct::Increase => super::paint_reduce::can_increase(page),
                     PaintAct::CropSelection => tab.editor.selection.is_some(),
                     PaintAct::Plane(act) => tab.plane_can(act),
-                    PaintAct::HamValues(on) => page.is_ham() && page.ham_values_mode() != on,
+                    PaintAct::HamValues(on) => page.ham_values_editable() && page.ham_values_mode() != on,
                     PaintAct::HamReencode => page.is_ham() && !page.ham_values_mode(),
                     PaintAct::CellGrid | PaintAct::AttrsOnly | PaintAct::CellTool | PaintAct::SetClash(_) => page.format.cells.is_some(),
                     // The bits of a cell are only the 8-bit machines' kind (two colours, or three and the background).
@@ -1027,7 +1027,10 @@ impl Limoniter {
             }
             PaintAct::ExportSprites => {
                 let stem = self.paint_stem(self.active);
-                self.open_paint_more(paint_more_files_host::MoreState::sprites(&stem));
+                if let Some(tab) = self.paint_tab() {
+                    let state = paint_more_files_host::MoreState::sprites(&tab.editor.page, &stem);
+                    self.open_paint_more(state);
+                }
             }
             PaintAct::ExportSham => self.paint_export_sham(),
             PaintAct::ExportSvg => self.open_paint_more(paint_more_files_host::MoreState::svg()),

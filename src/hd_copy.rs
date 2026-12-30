@@ -1,6 +1,6 @@
 //! Copying a file onto a saved machine's hard disk image while the machine is switched off: a PC's disk (a partition
 //! table and one FAT partition, as `hard_disk::make_pc` makes) or an Amiga's .hdf (a Rigid Disk Block and its first
-//! partition, or a single partition with no table). The file goes into a folder on the disk, made if it isn't there,
+//! partition, or a single partition with no table), or a Macintosh's (a driver and one HFS partition). The file goes into a folder on the disk, made if it isn't there,
 //! by the same writers File properties' image browser uses, and only the part of the image that changed is written back.
 
 use crate::media::write::{self, Addition, ImageWriter};
@@ -19,6 +19,8 @@ pub const DEFAULT_FOLDER: &str = "DOWNLOADS";
 pub enum Place {
     Pc,
     Amiga { start: u64, length: u64 },
+    /// The HFS writer finds the volume in the partition map itself.
+    Mac,
 }
 
 /// Finds where the files go on a hard disk image, from its first blocks and its length.
@@ -40,6 +42,9 @@ pub fn place_of(head: &[u8], length: u64, name: &str) -> Result<Place, String> {
         }
         return Ok(Place::Amiga { start, length: length_bytes });
     }
+    if crate::classic_mac::is_hard_disk(head) {
+        return Ok(Place::Mac);
+    }
     if ending == "hdf" || head.starts_with(b"DOS") {
         return Ok(Place::Amiga { start: 0, length });
     }
@@ -60,7 +65,7 @@ pub fn copy_onto(image: &Path, folder: &str, name: &str, bytes: &[u8]) -> Result
     file.read_exact(&mut head).map_err(read_error)?;
     let place = place_of(&head, length, &image.to_string_lossy())?;
     let (start, part_length) = match place {
-        Place::Pc => (0, length),
+        Place::Pc | Place::Mac => (0, length),
         Place::Amiga { start, length } => (start, length),
     };
     let mut part = vec![0u8; part_length as usize];
@@ -71,6 +76,8 @@ pub fn copy_onto(image: &Path, folder: &str, name: &str, bytes: &[u8]) -> Result
     Ok(match (place, shown_folder.is_empty()) {
         (Place::Pc, true) => format!("C:\\{name}"),
         (Place::Pc, false) => format!("C:\\{shown_folder}\\{name}"),
+        (Place::Mac, true) => name.to_string(),
+        (Place::Mac, false) => format!("{}:{name}", shown_folder.replace(['/', '\\'], ":")),
         (Place::Amiga { .. }, true) => format!("DH0:{name}"),
         (Place::Amiga { .. }, false) => format!("DH0:{shown_folder}/{name}"),
     })
@@ -79,9 +86,9 @@ pub fn copy_onto(image: &Path, folder: &str, name: &str, bytes: &[u8]) -> Result
 /// The file system's bytes with the file added: the writer for it, the folder found or made, and the file put in.
 fn copy_into(place: Place, part: Vec<u8>, folder: &str, name: &str, bytes: &[u8]) -> Result<Vec<u8>, String> {
     // The name the reader is told, so it reads the bytes as the kind they are.
-    let as_name = if place == Place::Pc { "disk.img" } else { "partition.hdf" };
+    let as_name = if matches!(place, Place::Amiga { .. }) { "partition.hdf" } else { "disk.img" };
     let mut writer: Box<dyn ImageWriter> = match place {
-        Place::Pc => write::writer(as_name, part)?,
+        Place::Pc | Place::Mac => write::writer(as_name, part)?,
         Place::Amiga { .. } => write::amiga_partition(part)?,
     };
     let mut entry = None;
@@ -145,6 +152,25 @@ mod tests {
             folder = Some(entries.into_iter().find(|e| e.name.eq_ignore_ascii_case(step)).unwrap_or_else(|| panic!("{step} isn't there")));
         }
         volume.list(folder.as_ref()).unwrap().into_iter().map(|e| (e.name.clone(), if e.is_dir { Vec::new() } else { volume.read(&e).unwrap() })).collect()
+    }
+
+    #[test]
+    fn a_file_goes_onto_a_macs_hard_disk() {
+        let dir = scratch("mac");
+        let image = dir.join("hd0.img");
+        let volume = crate::media::write::Blank::Mac800.make("Work");
+        let mut disk = vec![0; 16 * 512];
+        disk[..4].copy_from_slice(b"ER\x02\0");
+        disk[512..514].copy_from_slice(b"PM");
+        for (at, n) in [(4, 1), (8, 16), (12, (volume.len() / 512) as u32)] {
+            disk[512 + at..516 + at].copy_from_slice(&u32::to_be_bytes(n));
+        }
+        disk[560..569].copy_from_slice(b"Apple_HFS");
+        disk.extend(volume);
+        std::fs::write(&image, disk).unwrap();
+        assert_eq!(copy_onto(&image, DEFAULT_FOLDER, "Note.txt", b"Hi\r").unwrap(), "DOWNLOADS:Note.txt");
+        assert_eq!(listed(std::fs::read(&image).unwrap(), "hd0.img", &["DOWNLOADS"]), vec![("Note.txt".to_string(), b"Hi\r".to_vec())]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

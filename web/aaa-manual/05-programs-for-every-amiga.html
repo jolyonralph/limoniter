@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>5. Programs for every Amiga · The AAA Programming Manual</title>
+  <meta name="description" content="A program can use AAA&#x27;s screens where there are any and still run on an A1200, with little more code.">
+  <link rel="canonical" href="https://limoniter.com/aaa-manual/05-programs-for-every-amiga.html">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://limoniter.com/aaa-manual/05-programs-for-every-amiga.html">
+  <meta property="og:site_name" content="Limoniter">
+  <meta property="og:title" content="5. Programs for every Amiga · The AAA Programming Manual">
+  <meta property="og:description" content="A program can use AAA&#x27;s screens where there are any and still run on an A1200, with little more code.">
+  <meta property="og:image" content="https://limoniter.com/images/social.png">
+  <link rel="icon" type="image/png" href="../images/icon.png">
+  <link rel="stylesheet" href="../css/style.css">
+  <script src="../js/main.js" defer></script>
+</head>
+<body>
+  <!-- Made from data/aaa-manual/05-programs-for-every-amiga.md by tools/make-howtocode.py. Change that file, not this one. -->
+  <a class="skip" href="#main">Skip to the content</a>
+
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="../index.html">
+        <img src="../images/icon.png" alt="" width="32" height="32">
+        <span>Limoniter</span>
+      </a>
+      <button class="menu-button" aria-expanded="false" aria-controls="nav">Menu</button>
+      <nav id="nav" class="nav">
+        <a href="../index.html#ide">IDE</a>
+        <a href="../index.html#features">Everyday work</a>
+        <a href="../index.html#retro">Older computers</a>
+        <a href="../index.html#machines">Machines</a>
+        <a href="../index.html#send">Send to device</a>
+        <a href="../index.html#screens">Screenshots</a>
+        <a href="../index.html#get">Download</a>
+        <a href="../whats-new.html">What's new</a>
+        <a href="index.html">Guide</a>
+        <a href="https://github.com/jolyonralph/limoniter" class="nav-github">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="section article guide">
+    <div class="wrap guide-layout">
+      <nav class="guide-pages" aria-label="The guide">
+        <p class="guide-pages-title">The AAA Programming Manual</p>
+        <ol>
+<li><a href="index.html">The AAA Programming Manual</a></li>
+<li><a href="01-introduction.html">1. Introduction</a></li>
+<li><a href="02-the-machine.html">2. The machine</a></li>
+<li><a href="03-a-first-program.html">3. A first program, with the system</a></li>
+<li><a href="04-drawing-and-pixels.html">4. Drawing and pixels</a></li>
+<li><a href="05-programs-for-every-amiga.html" aria-current="page">5. Programs for every Amiga</a></li>
+<li><a href="06-taking-the-hardware.html">6. Taking the hardware</a></li>
+<li><a href="07-the-display.html">7. The display</a></li>
+<li><a href="08-the-copper.html">8. The copper</a></li>
+<li><a href="09-the-blitter.html">9. The blitter</a></li>
+<li><a href="10-sprites-and-the-overlay.html">10. Sprites and the overlay</a></li>
+<li><a href="11-sound.html">11. Sound</a></li>
+<li><a href="12-genlock.html">12. Genlock</a></li>
+<li><a href="13-discs-and-disks.html">13. Discs and disks</a></li>
+<li><a href="14-the-dsp.html">14. The DSP3210</a></li>
+<li><a href="15-speed-and-timing.html">15. Speed and timing</a></li>
+<li><a href="16-converting-aa-games-and-demos.html">16. Converting AA games and demos</a></li>
+<li><a href="17-registers.html">17. Index of registers</a></li>
+<li><a href="18-calls.html">18. Index of calls</a></li>
+<li><a href="19-what-isnt-certain.html">19. What isn&#x27;t certain</a></li>
+        </ol>
+      </nav>
+      <div class="guide-page">
+        <p class="back"><a href="../index.html">‹ Limoniter</a></p>
+        <h1>5. Programs for every Amiga</h1>
+        <div class="article-lead">
+<p>A program can use AAA's screens where there are any and still run on an A1200, with little more code. The trick is what to ask.</p>
+        </div>
+<nav class="contents" aria-label="On this page">
+<ul>
+<li><a href="#ask-about-the-thing-not-the-machine">Ask about the thing, not the machine</a></li>
+<li><a href="#never-call-what-isn-t-there">Never call what isn't there</a></li>
+<li><a href="#the-tunnel-for-all-of-them">The tunnel for all of them</a></li>
+<li><a href="#setpatch">SetPatch</a></li>
+<li><a href="#what-else-differs">What else differs</a></li>
+</ul>
+</nav>
+<h2 id="ask-about-the-thing-not-the-machine">Ask about the thing, not the machine</h2>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Don't ask</th>
+<th scope="col">Ask</th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">what chips are there</th>
+<td>is this mode there? <code>ModeNotAvailable</code></td>
+</tr>
+<tr>
+<th scope="row">what's the Kickstart's version</th>
+<td>will <code>OpenLibrary</code> give me graphics.library 43?</td>
+</tr>
+<tr>
+<th scope="row">is it a chunky screen, by its mode's number</th>
+<td>does <code>LockChunky</code> answer?</td>
+</tr>
+</tbody></table></div>
+<p>A machine with Kickstart 3.3 and no AAA chips has none of the modes. A person can open your window on a planar Workbench on an AAA machine. A graphics card's screens may answer some and not others. Each question above has the right answer in every one of these.</p>
+<h2 id="never-call-what-isn-t-there">Never call what isn't there</h2>
+<p><code>LockChunky</code> is at -1104 from the library's base. On 3.1 there's no such place: the jump goes into whatever memory's before the library, and the machine crashes. So look at the version first:</p>
+<div class="code-block"><pre><code>	move.l	GfxBase,a6
+	cmp.w	#43,20(a6)		; lib_Version
+	blo	.planes</code></pre></div>
+<h2 id="the-tunnel-for-all-of-them">The tunnel for all of them</h2>
+<p><a href="examples/ch05_anyamiga.s"><code>examples/ch05_anyamiga.s</code></a> is chapter 4's tunnel, changed in three places.</p>
+<figure class="guide-shot"><img src="images/tunnel-a1200.png" alt="The same tunnel on an A1200" loading="lazy"></figure>
+<p><strong>It opens any graphics.library from 39</strong>, which is AA's, and not only 43.</p>
+<p><strong>It asks for the mode, and has another ready:</strong></p>
+<div class="code-block"><pre><code>	move.l	#AAAMODE,d0
+	jsr	_LVOModeNotAvailable(a6)
+	tst.l	d0
+	beq	.mode
+	move.l	#AAMODE,ScreenTags+4	; 320 wide in planes</code></pre></div>
+<p><strong>It puts the picture up by whichever way there is.</strong> <code>LockChunky</code> if there's a version 43 and it answers, and <code>WriteChunkyPixels</code> if not. That one works on every kind of screen from 3.1 on. It turns the bytes into planes, and that's slow. This example shows about eight pictures a second on the AAA Amiga and twenty on the Amiga 5000, and an A1200 with no fast RAM takes two seconds for each. So it takes a while to notice your click there. A game for the A1200 would have a chunky-to-planar routine of its own, and a smaller picture.</p>
+<h2 id="setpatch">SetPatch</h2>
+<p>The AA chips do no more than ECS's until something tells the system otherwise, and that something is <code>SetPatch</code>, in every hard disk's <code>Startup-Sequence</code>. A floppy that starts straight into your program may not have it. Then there are no 256-colour modes on an A1200, and the reason isn't obvious. So the example asks for them itself:</p>
+<div class="code-block"><pre><code>	moveq	#-1,d0			; the best there is
+	jsr	_LVOSetChipRev(a6)</code></pre></div>
+<p>On an AAA machine with 3.3 there's nothing to switch on.</p>
+<h2 id="what-else-differs">What else differs</h2>
+<ul><li><strong>The size.</strong> 320x240 on AAA, 320x256 on a PAL A1200, 320x200 on an NTSC one. Work your layout out from the screen's own <code>Width</code> and <code>Height</code>.</li><li><strong>The speed</strong>, by more than ten times. Go by time, and not by frames: AAA's screens are sent 60 times a second, and PAL's 50.</li><li><strong>The palette</strong> is the same call for all: <code>LoadRGB32</code>, 32 bits to each gun.</li><li><strong>A pen for part of a picture.</strong> <code>BestModeID</code> and <code>ObtainBestPen</code> do what they did.</li></ul>
+<p>---</p>
+        <nav class="pager" aria-label="Back and next">
+<a class="pager-back" href="04-drawing-and-pixels.html"><span>Back</span>4. Drawing and pixels</a>
+<a class="pager-next" href="06-taking-the-hardware.html"><span>Next</span>6. Taking the hardware</a>
+        </nav>
+      </div>
+    </div>
+  </main>
+
+  <footer class="bottom">
+    <div class="wrap bottom-inner">
+      <p><img src="../images/icon.png" alt="" width="20" height="20"> The AAA Programming Manual is CC0: copy it, change it, use it for anything. Limoniter is free software under the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>.</p>
+      <p><a href="../index.html#name">Why is it called Limoniter?</a> · <a href="https://github.com/jolyonralph/limoniter">GitHub</a> · <a href="../features.html">Full feature list</a> · <a href="../formats.html">File formats</a> · <a href="../whats-new.html">What's new</a> · <a href="../compare.html">How it compares</a></p>
+    </div>
+  </footer>
+
+  <dialog class="lightbox" aria-label="Screenshot">
+    <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    <img alt="">
+  </dialog>
+</body>
+</html>

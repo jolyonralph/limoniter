@@ -21,10 +21,12 @@ pub enum Cpu {
     Sm83,
     /// Sony's SPC700, the SNES's sound processor, in Sony's syntax.
     Spc700,
+    /// AT&T's DSP3210, the signal processor of the Amiga 5000, in AT&T's syntax.
+    Dsp3210,
 }
 
 impl Cpu {
-    pub const ALL: [Cpu; 8] = [Cpu::Z80, Cpu::M6502, Cpu::M6809, Cpu::M68k, Cpu::X86, Cpu::Arm, Cpu::Sm83, Cpu::Spc700];
+    pub const ALL: [Cpu; 9] = [Cpu::Z80, Cpu::M6502, Cpu::M6809, Cpu::M68k, Cpu::X86, Cpu::Arm, Cpu::Sm83, Cpu::Spc700, Cpu::Dsp3210];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -36,6 +38,7 @@ impl Cpu {
             Cpu::Arm => "ARM",
             Cpu::Sm83 => "SM83 (Game Boy)",
             Cpu::Spc700 => "SPC700 (SNES sound)",
+            Cpu::Dsp3210 => "DSP3210 (Amiga 5000)",
         }
     }
 
@@ -49,6 +52,7 @@ impl Cpu {
             Cpu::Arm => "arm",
             Cpu::Sm83 => "sm83",
             Cpu::Spc700 => "spc700",
+            Cpu::Dsp3210 => "dsp3210",
         }
     }
 
@@ -63,6 +67,7 @@ impl Cpu {
             "Assembly ARM (ARM2 and ARM3)" => Some(Cpu::Arm),
             crate::highlight::ASM_SM83 => Some(Cpu::Sm83),
             crate::highlight::ASM_SPC700 => Some(Cpu::Spc700),
+            crate::highlight::ASM_DSP3210 => Some(Cpu::Dsp3210),
             _ => None,
         }
     }
@@ -77,6 +82,7 @@ impl Cpu {
             Cpu::Arm => &asm::arm::Arm,
             Cpu::Sm83 => &asm::sm83::Sm83,
             Cpu::Spc700 => &asm::spc700::Spc700,
+            Cpu::Dsp3210 => &asm::dsp3210::Dsp3210,
         }
     }
 }

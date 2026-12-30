@@ -10,7 +10,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender};
 
-/// Whether LimAmp can play a file: what theme music plays, which includes chip music (SID, YM, VGM, VGZ and AY,
+/// Whether LimAmp can play a file: what theme music plays, which includes chip music (SID, YM, VGM, VGZ, AY and TFMX,
 /// through `chiptune`; SNDH waits for a 68000 core).
 pub fn playable(path: &Path) -> bool {
     crate::theme_music::is_music_file(path)

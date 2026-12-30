@@ -249,6 +249,7 @@ jobs:
         env:
           LIMONITER_UPDATE_KEY: ${{ secrets.LIMONITER_UPDATE_KEY }}
         run: |
+          cp examples/aaa-demo-disk/AAA-Demo-Disk.adf built/
           cd built
           sha256sum -- * > ../SHA256SUMS.txt
           mv ../SHA256SUMS.txt SHA256SUMS.txt

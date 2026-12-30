@@ -9,17 +9,25 @@
 //! processor fetches each word, and before anything touches one.
 
 mod adb;
+mod asc;
 mod clock;
 pub mod disk;
+mod egret;
 mod gcr;
+mod glue;
 pub mod hard_disk;
 mod iwm;
 mod keyboard;
 pub mod keys;
+mod lc;
+mod mfm;
 mod scc;
 mod scsi;
+mod swim;
+pub mod v8;
 
 use crate::m68000_cpu::{Acknowledge, Bus, BusError, Cpu, Cycle};
+use crate::m68030_cpu;
 use crate::via6522::Via;
 pub use disk::Floppy;
 pub use hard_disk::HardDisk;
@@ -47,10 +55,17 @@ pub enum Model {
     Plus,
     Se,
     Classic,
+    Lc,
+    Lc2,
+    Classic2,
+    ColorClassic,
+    Lc3,
+    Se30,
+    Iici,
 }
 
 impl Model {
-    pub const ALL: [Model; 5] = [Model::Mac128, Model::Mac512, Model::Plus, Model::Se, Model::Classic];
+    pub const ALL: [Model; 12] = [Model::Mac128, Model::Mac512, Model::Plus, Model::Se, Model::Classic, Model::Lc, Model::Lc2, Model::Classic2, Model::ColorClassic, Model::Lc3, Model::Se30, Model::Iici];
 
     /// What it's kept as in a file.
     pub fn id(self) -> &'static str {
@@ -60,12 +75,32 @@ impl Model {
             Model::Plus => "plus",
             Model::Se => "se",
             Model::Classic => "classic",
+            Model::Lc => "lc",
+            Model::Lc2 => "lc2",
+            Model::Classic2 => "classic2",
+            Model::ColorClassic => "color-classic",
+            Model::Lc3 => "lc3",
+            Model::Se30 => "se30",
+            Model::Iici => "iici",
         }
     }
 
     /// Whether a floppy with two sides can be used in its drives.
     pub fn takes_800k(self) -> bool {
-        self.drives() == disk::Kind::Double
+        self.drives() != disk::Kind::Single
+    }
+
+    /// Whether its drives can use this floppy.
+    pub fn takes(self, floppy: &disk::Floppy) -> bool {
+        match floppy.mfm() {
+            Some(_) => self.takes_high(),
+            None => floppy.sides == 1 || self.takes_800k(),
+        }
+    }
+
+    /// Whether its drives are SuperDrives, for 1.4 MB floppies and a PC's.
+    pub fn takes_high(self) -> bool {
+        self.drives() == disk::Kind::Super
     }
 
     pub fn has_scsi(self) -> bool {
@@ -78,6 +113,52 @@ impl Model {
         matches!(self, Model::Se | Model::Classic)
     }
 
+    /// The Macs whose keyboard and mouse are on the Apple Desktop Bus.
+    fn has_adb(self) -> bool {
+        self.later() || self.has_v8() || self.has_glue()
+    }
+
+    /// The Macs with the small processor for that bus which the SE has, and its clock chip.
+    fn has_se_adb(self) -> bool {
+        self.later() || self.has_glue() || self == Model::Iici
+    }
+
+    /// The SE/30, whose board is a Macintosh II's in a compact Mac.
+    fn has_glue(self) -> bool {
+        self == Model::Se30
+    }
+
+    /// The Macs whose processor is a 68020 or a 68030.
+    pub fn has_later_processor(self) -> bool {
+        self.has_v8() || self.has_glue()
+    }
+
+    /// The Macs that came with a 68882.
+    fn has_fpu(self) -> bool {
+        self.has_glue() || self == Model::Iici
+    }
+
+    /// The LC, with its 68020 and colour, and one chip for nearly everything on the board.
+    pub fn has_v8(self) -> bool {
+        matches!(self, Model::Lc | Model::Lc2 | Model::Classic2 | Model::ColorClassic | Model::Lc3 | Model::Iici)
+    }
+
+    /// The screens it can have, the usual first: one, if it's built in, and none for those before these.
+    pub fn screens(self) -> &'static [v8::Monitor] {
+        match self {
+            Model::Lc | Model::Lc2 | Model::Lc3 => &[v8::Monitor::Thirteen, v8::Monitor::Twelve],
+            Model::Iici => &[v8::Monitor::Thirteen, v8::Monitor::Portrait],
+            Model::Classic2 => &[v8::Monitor::Nine],
+            Model::ColorClassic => &[v8::Monitor::Twelve],
+            _ => &[],
+        }
+    }
+
+    /// The bytes of RAM on the board itself, of the Macs where it's apart from what's in the sockets.
+    fn on_board(self) -> usize {
+        if matches!(self, Model::Lc2 | Model::ColorClassic | Model::Lc3) { 0x40_0000 } else { 0x20_0000 }
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Model::Mac128 => "Macintosh 128K",
@@ -85,6 +166,13 @@ impl Model {
             Model::Plus => "Macintosh Plus",
             Model::Se => "Macintosh SE",
             Model::Classic => "Macintosh Classic",
+            Model::Lc => "Macintosh LC",
+            Model::Lc2 => "Macintosh LC II",
+            Model::Classic2 => "Macintosh Classic II",
+            Model::ColorClassic => "Macintosh Color Classic",
+            Model::Lc3 => "Macintosh LC III",
+            Model::Se30 => "Macintosh SE/30",
+            Model::Iici => "Macintosh IIci",
         }
     }
 
@@ -94,6 +182,11 @@ impl Model {
             Model::Mac128 => &[128],
             Model::Mac512 => &[512],
             Model::Plus | Model::Se | Model::Classic => &[1024, 2048, 2560, 4096],
+            Model::Lc | Model::Classic2 => &[4096, 2048, 6144, 10240],
+            Model::Lc2 | Model::ColorClassic => &[4096, 6144, 8192, 10240],
+            Model::Lc3 => &[4096, 5120, 8192, 12288, 20480, 36864],
+            Model::Se30 => &[4096, 1024, 2048, 5120, 8192],
+            Model::Iici => &[8192, 4096, 5120, 16384, 20480, 32768],
         }
     }
 
@@ -101,15 +194,17 @@ impl Model {
         match self {
             Model::Mac128 | Model::Mac512 => 0x1_0000,
             Model::Plus => 0x2_0000,
-            Model::Se => 0x4_0000,
-            Model::Classic => 0x8_0000,
+            Model::Se | Model::Se30 => 0x4_0000,
+            Model::Classic | Model::Lc | Model::Lc2 | Model::Classic2 | Model::Iici => 0x8_0000,
+            Model::ColorClassic | Model::Lc3 => 0x10_0000,
         }
     }
 
     fn drives(self) -> disk::Kind {
         match self {
             Model::Mac128 | Model::Mac512 => disk::Kind::Single,
-            Model::Plus | Model::Se | Model::Classic => disk::Kind::Double,
+            Model::Lc | Model::Lc2 | Model::Classic2 | Model::ColorClassic | Model::Lc3 | Model::Se30 | Model::Iici => disk::Kind::Super,
+            _ => disk::Kind::Double,
         }
     }
 }
@@ -129,7 +224,7 @@ impl Ram {
         if kilobytes == 2560 {
             return Ram { bytes, second: 0x20_0000, first_mask: 0x1F_FFFF, second_mask: 0x7_FFFF };
         }
-        Ram { second: 0, first_mask: bytes.len() as u32 - 1, second_mask: 0, bytes }
+        Ram { second: 0, first_mask: (bytes.len() as u32).next_power_of_two() - 1, second_mask: 0, bytes }
     }
 
     #[inline(always)]
@@ -208,10 +303,18 @@ pub struct Board {
     pub via: Via,
     pub clock: clock::Clock,
     scc: scc::Scc,
+    /// When the serial chip can be used again, on the Macs with a 68020 or a 68030.
+    serial_rested: u64,
     pub iwm: iwm::Iwm,
     pub scsi: scsi::Scsi,
     pub keyboard: keyboard::Keyboard,
     adb: adb::Adb,
+    /// The LC's chip.
+    pub v8: Option<Box<v8::V8>>,
+    /// What the SE/30 has beyond a compact Mac's board.
+    glue: Option<Box<glue::Glue>>,
+    /// How much faster than the board its processor runs, from the LC on.
+    speed: lc::Speed,
     mouse: Mouse,
     pub mouse_down: bool,
     /// The programmer's switch is held.
@@ -265,16 +368,30 @@ impl Board {
         via.set_ca2(true);
         via.set_cb1(true);
         // The Classic's ROM, which is in other Macs too, knows it's in one by this line being held low.
-        via.port_a_in = if model == Model::Classic { 0xF7 } else { 0xFF };
+        via.port_a_in = match model {
+            Model::Classic => 0xF7,
+            // Four lines say which of the Macs with this kind of chip it is.
+            Model::Lc | Model::Lc2 => 0xD5,
+            Model::Classic2 => 0x93,
+            Model::ColorClassic => 0x83,
+            Model::Iici => 0xEF,
+            _ => 0xFF,
+        };
         via.ifr = 0;
+        // An LC II with 8 MB in its sockets uses two megabytes of the four on its board.
+        let ram = Ram::new(if model.on_board() == 0x40_0000 && kilobytes == 10_240 { 12_288 } else { kilobytes });
         Board {
             model,
-            ram: Ram::new(kilobytes),
+            v8: model.has_v8().then(|| Box::new(v8::V8::new(model, model.screens()[0], ram.bytes.len()))),
+            glue: model.has_glue().then(|| Box::new(glue::Glue::new(ram.bytes.len()))),
+            speed: lc::Speed::of(model),
+            ram,
             rom,
             overlay: true,
             via,
             clock: clock::Clock::new(kept, seconds, model.has_scsi()),
             scc: scc::Scc::default(),
+            serial_rested: 0,
             iwm: iwm::Iwm::new(model.drives(), model.drives()),
             scsi: scsi::Scsi::default(),
             keyboard: keyboard::Keyboard::default(),
@@ -317,11 +434,29 @@ impl Board {
             if self.line_at <= at {
                 self.next_line();
             }
+            if let Some(glue) = &mut self.glue {
+                glue.via.tick();
+                glue.lines(self.via.port_b());
+                self.via.set_ca1(glue.via.port_b() & 0x80 != 0);
+            }
             if self.keyboard.next.is_some_and(|next| next <= at) {
                 self.keyboard.act(&mut self.via, at);
             }
             if self.adb.next.is_some_and(|next| next <= at) {
                 self.adb.act(&mut self.via, at);
+            }
+            if let Some(v8) = &mut self.v8 {
+                if v8.egret.next.is_some_and(|next| next <= at) {
+                    v8.egret.act(&mut self.via, &mut self.adb, &mut self.clock, at);
+                }
+                if v8.begins_at <= at {
+                    v8.begin_picture();
+                }
+                if v8.picture_at <= at {
+                    v8.end_picture(&self.ram.bytes);
+                    self.frames += 1;
+                }
+                continue;
             }
             if self.mouse.to_go != (0, 0) && self.mouse.next <= at {
                 self.move_mouse(at);
@@ -331,9 +466,30 @@ impl Board {
     }
 
     fn interrupts(&mut self) {
+        if let Some(glue) = &mut self.glue {
+            glue.lines(self.via.port_b());
+            self.level = if self.switch {
+                7
+            } else if self.scc.interrupt() {
+                4
+            } else if glue.via.irq() {
+                2
+            } else {
+                u8::from(self.via.irq())
+            };
+            return;
+        }
         // Level 4 from the programmer's switch; the serial chip's, 2, hides the VIA's, 1.
         self.level = if self.switch {
             7
+        } else if let Some(v8) = &self.v8 {
+            if self.scc.interrupt() {
+                4
+            } else if v8.asks() {
+                2
+            } else {
+                u8::from(self.via.irq())
+            }
         } else if self.scc.interrupt() {
             2
         } else {
@@ -346,6 +502,14 @@ impl Board {
         let begun = self.line_at;
         self.line_at += LINE;
         // The sound's 370 words begin as the picture ends.
+        if self.v8.is_some() {
+            self.next_tick();
+            return self.next_second(begun);
+        }
+        if self.glue.is_some() {
+            self.next_glue_line(begun);
+            return self.next_second(begun);
+        }
         let last = (self.line + LINES - 1) % LINES;
         let word = (last + LINES - HEIGHT as u32) % LINES * 2;
         let sound = self.ram.word(self.top(if self.via.port_a() & 0x08 != 0 || self.model.later() { 0x300 } else { 0x5F00 }) + word);
@@ -377,6 +541,38 @@ impl Board {
                 drive.pulses(share, begun);
             }
         }
+        self.next_second(begun);
+    }
+
+    /// The LC's sound goes at the same rate as the older Macs' lines, and it still has their sixty ticks a second.
+    fn next_tick(&mut self) {
+        let Some(v8) = &mut self.v8 else { return };
+        self.mixer.add(v8.sample() * 0.8, LINE as f64);
+        self.line = (self.line + 1) % LINES;
+        if self.line == 0 || self.line == LINES / 2 {
+            self.via.set_ca1(self.line != 0);
+        }
+    }
+
+    /// The SE/30's picture is drawn as the older Macs' is, from memory of its own, and its sound chip has a sample for each line.
+    fn next_glue_line(&mut self, begun: u64) {
+        let Some(glue) = &mut self.glue else { return };
+        self.mixer.add(glue.sound.sample() * 0.8, LINE as f64);
+        let line = self.line as usize;
+        self.line = (self.line + 1) % LINES;
+        if line == 0 {
+            self.frame_at = begun;
+        }
+        if line < HEIGHT {
+            self.drawing.rows[line * ROW..][..ROW].copy_from_slice(glue.row(self.via.port_a() & 0x40 != 0, line));
+        } else if line == HEIGHT {
+            glue.end_picture();
+            std::mem::swap(&mut self.drawing, &mut self.picture);
+            self.frames += 1;
+        }
+    }
+
+    fn next_second(&mut self, begun: u64) {
         if begun >= self.second_at {
             self.second_at += CLOCK;
             self.clock.seconds = self.clock.seconds.wrapping_add(1);
@@ -402,13 +598,27 @@ impl Board {
         }
     }
 
+    /// The screen's dots, across and down.
+    pub fn size(&self) -> (usize, usize) {
+        self.v8.as_ref().map_or((WIDTH, HEIGHT), |v8| v8.size())
+    }
+
+    /// Plugs another screen in, before it's first run.
+    pub fn plug_in(&mut self, monitor: v8::Monitor) {
+        if let Some(chip) = &mut self.v8
+            && self.model.screens().contains(&monitor)
+        {
+            **chip = v8::V8::new(self.model, monitor, self.ram.bytes.len());
+        }
+    }
+
     fn press(&mut self, down: bool) {
         self.mouse_down = down;
         self.adb.button = down;
     }
 
     fn mouse_to_go(&self) -> (i32, i32) {
-        if self.model.later() { self.adb.moved } else { self.mouse.to_go }
+        if self.model.has_adb() { self.adb.moved } else { self.mouse.to_go }
     }
 
     /// The keys that are down, a bit each.
@@ -418,9 +628,13 @@ impl Board {
 
     /// What comes in on the VIA's port B.
     fn port_b_in(&mut self, now: u64) {
+        if let Some(v8) = self.v8.as_ref().filter(|_| !self.model.has_se_adb()) {
+            self.via.port_b_in = 0xF7 | u8::from(!v8.egret.low) << 3;
+            return;
+        }
         let into = now.saturating_sub(self.line_at - LINE);
         let showing = (self.line + LINES - 1) % LINES < HEIGHT as u32 && into < DOTS;
-        if self.model.later() {
+        if self.model.has_se_adb() {
             self.via.port_b_in = 0xF6 | u8::from(self.clock.out.unwrap_or(true)) | u8::from(!self.adb.low) << 3;
             return;
         }
@@ -447,23 +661,28 @@ impl Board {
         match register {
             0 | 2 => {
                 let b = self.via.port_b();
+                if let Some(v8) = self.v8.as_mut().filter(|_| !self.model.has_se_adb()) {
+                    v8.egret.lines(b, self.via.acr >> 2 & 7 == 3, now);
+                    self.interrupts();
+                    return;
+                }
                 let data = self.via.orb & 1 != 0 || self.via.ddrb & 1 == 0;
                 self.clock.lines(b & 4 == 0, b & 2 != 0, data);
-                if self.model.later() {
+                if self.model.has_se_adb() {
                     self.adb.lines(b >> 4 & 3, now);
                 }
             }
             1 | 3 | 15 => {
                 if self.model.later() {
                     self.iwm.upper = self.model == Model::Se && self.via.port_a() & 0x10 == 0;
-                } else {
+                } else if self.v8.is_none() {
                     self.overlay = self.via.port_a() & 0x10 != 0;
                 }
                 if self.side() != side {
                     self.iwm.catch_up(side, now);
                 }
             }
-            10 if self.via.acr >> 2 & 7 == 7 && !self.model.later() => self.keyboard.asked(now),
+            10 if self.via.acr >> 2 & 7 == 7 && !self.model.has_adb() => self.keyboard.asked(now),
             _ => {}
         }
         self.interrupts();
@@ -575,6 +794,9 @@ impl Board {
 
     /// Memory as the processor would see it, without touching a chip.
     pub fn peek_word(&self, address: u32) -> u16 {
+        if self.model.has_later_processor() {
+            return self.peek_v8(address & !1);
+        }
         let address = address & 0xFF_FFFE;
         match self.ram_address(address) {
             Some(at) => self.ram.word(at),
@@ -642,6 +864,12 @@ impl Bus for Board {
     }
 
     fn reset_devices(&mut self, clock: u64) {
+        self.reset_chips(clock);
+    }
+}
+
+impl Board {
+    fn reset_chips(&mut self, clock: u64) {
         self.catch_up(clock);
         // A reset clears the registers but for the timers and the shift register.
         for register in [0, 1, 2, 3, 11, 12] {
@@ -652,6 +880,13 @@ impl Bus for Board {
         self.scc.reset();
         self.iwm.reset();
         self.scsi.reset();
+        if let Some(glue) = &mut self.glue {
+            glue.reset();
+        }
+        if self.v8.is_some() {
+            self.interrupts();
+            return;
+        }
         // The overlay stays off: the System's own Restart has its jump to the ROM after the RESET in RAM, and reads it there.
         self.clock.lines(false, true, true);
         self.interrupts();
@@ -670,8 +905,87 @@ pub struct Stops {
     once: Option<u32>,
 }
 
+/// The processor: the 68000, or the LC's 68020.
+pub enum Processor {
+    Older(Box<Cpu>),
+    Later(Box<m68030_cpu::Cpu>, lc::Speed),
+}
+
+impl Processor {
+    fn new(model: Model) -> Processor {
+        if model.has_later_processor() {
+            let fpu = model.has_fpu().then(Default::default);
+            let state = m68030_cpu::State { fpu, model: if model == Model::Lc { m68030_cpu::Model::Ec020 } else { m68030_cpu::Model::M68030 }, ..Default::default() };
+            Processor::Later(Box::new(m68030_cpu::Cpu::new(state)), lc::Speed::of(model))
+        } else {
+            Processor::Older(Box::default())
+        }
+    }
+
+    /// The board's clocks since it was switched on.
+    pub fn clock(&self) -> u64 {
+        match self {
+            Processor::Older(cpu) => cpu.state.clock,
+            Processor::Later(cpu, speed) => speed.board(cpu.state.clock),
+        }
+    }
+
+    /// The instruction it's about to run.
+    pub fn address(&self) -> u32 {
+        match self {
+            Processor::Older(cpu) => cpu.state.address(),
+            Processor::Later(cpu, _) => cpu.state.pc,
+        }
+    }
+
+    /// D0 to D7 and A0 to A7.
+    pub fn registers(&self) -> &[u32; 16] {
+        match self {
+            Processor::Older(cpu) => &cpu.state.r,
+            Processor::Later(cpu, _) => &cpu.state.r,
+        }
+    }
+
+    pub fn status(&self) -> u16 {
+        match self {
+            Processor::Older(cpu) => cpu.state.sr,
+            Processor::Later(cpu, _) => cpu.state.sr,
+        }
+    }
+
+    pub fn user_sp(&self) -> u32 {
+        match self {
+            Processor::Older(cpu) => cpu.state.user_sp(),
+            Processor::Later(cpu, _) => cpu.state.user_sp(),
+        }
+    }
+
+    fn reset(&mut self, board: &mut Board) {
+        match self {
+            Processor::Older(cpu) => cpu.reset(board),
+            Processor::Later(cpu, _) => cpu.reset(board),
+        }
+    }
+
+    fn step(&mut self, board: &mut Board) {
+        match self {
+            Processor::Older(cpu) => cpu.step(board),
+            Processor::Later(cpu, _) => cpu.step(board),
+        }
+    }
+
+    fn run(&mut self, board: &mut Board, until: u64) {
+        match self {
+            Processor::Older(cpu) => {
+                cpu.run(board, until);
+            }
+            Processor::Later(cpu, speed) => cpu.run(board, speed.processor(until)),
+        }
+    }
+}
+
 pub struct Mac {
-    pub cpu: Cpu,
+    pub cpu: Processor,
     pub board: Board,
     pub stops: Stops,
     speaker: Option<crate::speaker::Speaker>,
@@ -710,7 +1024,7 @@ impl Mac {
     pub fn new(model: Model, rom: &[u8], kilobytes: usize, kept: Option<[u8; 256]>, seconds: u32, speaker: Option<crate::speaker::Speaker>) -> Mac {
         let rate = speaker.as_ref().map_or(44_100, |s| s.rate);
         let mut mac = Mac {
-            cpu: Cpu::default(),
+            cpu: Processor::new(model),
             board: Board::new(model, rom, kilobytes, kept.unwrap_or([0; 256]), seconds, rate),
             stops: Stops::default(),
             speaker,
@@ -730,9 +1044,12 @@ impl Mac {
 
     /// The reset button of the programmer's switch: everything starts again, and the RAM keeps what it has.
     pub fn reset(&mut self) {
-        let now = self.cpu.state.clock;
-        self.board.reset_devices(now);
+        let now = self.cpu.clock();
+        self.board.reset_chips(now);
         self.board.overlay = true;
+        if let Some(v8) = &mut self.board.v8 {
+            v8.reset();
+        }
         self.cpu.reset(&mut self.board);
     }
 
@@ -761,7 +1078,7 @@ impl Mac {
             self.cpu.run(&mut self.board, until);
             return;
         }
-        while self.cpu.state.clock < until {
+        while self.cpu.clock() < until {
             if self.should_stop() {
                 return;
             }
@@ -770,7 +1087,7 @@ impl Mac {
     }
 
     fn should_stop(&mut self) -> bool {
-        let pc = self.cpu.state.address();
+        let pc = self.cpu.address();
         if let Some((address, value)) = self.board.watch_hit.take() {
             self.stop(Some(crate::i18n::tf!("Stopped because ${address:X} was written to, with ${value:X}")));
             return true;
@@ -790,13 +1107,22 @@ impl Mac {
     fn stop(&mut self, reason: Option<String>) {
         self.stops.once = None;
         self.stops.paused = true;
-        self.stops.stopped = Some(self.cpu.state.address());
+        self.stops.stopped = Some(self.cpu.address());
         self.stops.reason = reason;
     }
 
     pub fn carry_on(&mut self) {
         self.stops.paused = false;
         self.stops.reason = None;
+    }
+
+    /// Memory where the program running has it, which on a Mac with an MMU may be anywhere.
+    pub fn peek_word(&self, address: u32) -> u16 {
+        let at = match &self.cpu {
+            Processor::Later(cpu, _) => cpu.look_up(address, |at| u32::from(self.board.peek_word(at)) << 16 | u32::from(self.board.peek_word(at + 2))),
+            Processor::Older(_) => Some(address),
+        };
+        at.map_or(0xFFFF, |at| self.board.peek_word(at))
     }
 
     /// Runs one instruction and stops.
@@ -807,8 +1133,8 @@ impl Mac {
 
     /// Runs one instruction, or a whole JSR, BSR, trap or call of the Mac's Toolbox, and stops again.
     pub fn step_over(&mut self) {
-        let pc = self.cpu.state.address();
-        let word = self.board.peek_word(pc);
+        let pc = self.cpu.address();
+        let word = self.peek_word(pc);
         let length = match word {
             0x4E90..=0x4E97 => 2,
             0x4EA8..=0x4EB8 | 0x4EBA | 0x4EBB => 4,
@@ -821,7 +1147,7 @@ impl Mac {
             }
         };
         self.step();
-        if self.cpu.state.address() != pc + length {
+        if self.cpu.address() != pc + length {
             self.stops.once = Some(pc + length);
             self.stops.stopped = None;
             self.carry_on();
@@ -847,7 +1173,10 @@ impl Mac {
                 }
             }
         }
-        self.run_to(self.cpu.state.clock + FRAME);
+        self.run_to(self.cpu.clock() + FRAME);
+        if self.board.v8.as_mut().is_some_and(|v8| std::mem::take(&mut v8.egret.restart)) {
+            self.reset();
+        }
         let samples = std::mem::take(&mut self.board.mixer.ready);
         if let Some(recorded) = &mut self.recorded {
             recorded.extend(&samples);
@@ -877,7 +1206,7 @@ impl Mac {
     }
 
     pub fn key(&mut self, key: u8, down: bool) {
-        if self.board.model.later() { self.board.adb.key(key, down) } else { self.board.keyboard.key(key, down) }
+        if self.board.model.has_adb() { self.board.adb.key(key, down) } else { self.board.keyboard.key(key, down) }
     }
 
     /// The mouse's button, at once.
@@ -892,7 +1221,8 @@ impl Mac {
 
     /// Where the host's pointer is on the screen, for the Mac's to be brought to; none when it's elsewhere.
     pub fn point_at(&mut self, to: Option<(i32, i32)>) {
-        self.follow.to = to.map(|(x, y)| (x.clamp(0, WIDTH as i32 - 1), y.clamp(0, HEIGHT as i32 - 1)));
+        let (width, height) = self.board.size();
+        self.follow.to = to.map(|(x, y)| (x.clamp(0, width as i32 - 1), y.clamp(0, height as i32 - 1)));
     }
 
     fn follow_on(&mut self) {
@@ -911,8 +1241,8 @@ impl Mac {
                         *gain = (went as f32 / by as f32).clamp(0.5, 8.0);
                     }
                 };
-                learn(&mut self.follow.gain.0, by.0, at.0 - from.0, at.0, WIDTH);
-                learn(&mut self.follow.gain.1, by.1, at.1 - from.1, at.1, HEIGHT);
+                learn(&mut self.follow.gain.0, by.0, at.0 - from.0, at.0, self.board.size().0);
+                learn(&mut self.follow.gain.1, by.1, at.1 - from.1, at.1, self.board.size().1);
             }
             let steps = |away: i32, gain: f32| match away.abs() {
                 // A short move goes step for dot.
@@ -924,7 +1254,7 @@ impl Mac {
                 self.move_mouse(by.0, by.1);
                 self.follow.moved = Some((by, at));
                 // The bus is only asked every so often whether the mouse has moved.
-                self.follow.rest = if self.board.model.later() { 3 } else { 1 };
+                self.follow.rest = if self.board.model.has_adb() { 3 } else { 1 };
                 there = false;
             }
         }
@@ -969,14 +1299,14 @@ impl Mac {
 
     /// Moves the mouse by steps to the right and down.
     pub fn move_mouse(&mut self, right: i32, down: i32) {
-        let to_go = if self.board.model.later() { &mut self.board.adb.moved } else { &mut self.board.mouse.to_go };
+        let to_go = if self.board.model.has_adb() { &mut self.board.adb.moved } else { &mut self.board.mouse.to_go };
         to_go.0 += right;
         to_go.1 += down;
     }
 
     /// Where the Mac has its pointer, as its own low memory says: Mouse, at $830, down and then across.
     pub fn pointer(&self) -> (i32, i32) {
-        let word = |at| i32::from(self.board.peek_word(at) as i16);
+        let word = |at| i32::from(self.peek_word(at) as i16);
         (word(0x832), word(0x830))
     }
 

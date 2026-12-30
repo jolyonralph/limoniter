@@ -93,6 +93,17 @@ pub(super) enum ArcRun {
 }
 
 impl ArcRun {
+    /// Lets go of the mouse and keys before it's drawn in another window.
+    pub(super) fn leave_window(&mut self, ctx: &Context) {
+        if let ArcRun::Running(on) = self {
+            on.let_go(ctx);
+        }
+    }
+
+    pub(super) fn holds_mouse(&self) -> bool {
+        matches!(self, ArcRun::Running(on) if on.hold != Hold::No)
+    }
+
     /// Switches it on with the disc in drive 0, if there's a RISC OS; `afresh` forgets what its battery kept.
     fn start(run: &Runnable, speaker: Option<crate::speaker::Speaker>, afresh: bool) -> Result<ArcRun, String> {
         takes(run)?;
@@ -311,6 +322,7 @@ impl Limoniter {
                 ui.label(RichText::new(title).color(theme::text_dim()).size(12.5));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     stop = crate::access::called(ui.add(Button::new(RichText::new(tr("\u{D7}")).color(theme::text_dim())).frame(false)), "Switch it off").on_hover_text(tr("Switch it off")).clicked();
+                    crate::full_screen::button(ui);
                     let ArcRun::Running(on) = state.as_mut() else { return };
                     restart = ui.small_button(tr("Restart")).on_hover_text(tr("Switches it off and on with the disc as it was when it was run")).clicked();
                     let paused = on.machine.stops.paused;
@@ -445,20 +457,22 @@ impl Limoniter {
                     ui.add_space((ui.available_width() - width).max(0.0) / 2.0);
                     ui.allocate_exact_size(size, egui::Sense::hover()).0
                 }).inner;
-                let response = ui.interact(rect, focus_id, egui::Sense::click_and_drag());
-                crate::access::named(&response, egui::Role::Canvas, tr("The Archimedes' screen: typing goes to it while it has the keyboard"));
-                ui.painter().rect_filled(rect, 0.0, egui::Color32::BLACK);
-                if let Some(texture) = texture {
-                    ui.painter().image(texture.id(), rect, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
-                }
-                if response.contains_pointer() && ui.input(|i| i.pointer.any_pressed()) {
-                    response.request_focus();
-                }
-                if focused {
-                    ui.painter().rect_stroke(rect, 0.0, egui::Stroke::new(2.0, theme::accent()), egui::StrokeKind::Outside);
-                    ui.memory_mut(|m| m.set_focus_lock_filter(focus_id, egui::EventFilter { tab: true, horizontal_arrows: true, vertical_arrows: true, escape: true }));
-                }
-                screen = Some((rect, response.contains_pointer()));
+                crate::full_screen::Screen::new(focus_id).own_f11().show(ui, rect, |ui, rect, _| {
+                    let response = ui.interact(rect, focus_id, egui::Sense::click_and_drag());
+                    crate::access::named(&response, egui::Role::Canvas, tr("The Archimedes' screen: typing goes to it while it has the keyboard"));
+                    ui.painter().rect_filled(rect, 0.0, egui::Color32::BLACK);
+                    if let Some(texture) = texture {
+                        ui.painter().image(texture.id(), rect, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
+                    }
+                    if response.contains_pointer() && ui.input(|i| i.pointer.any_pressed()) {
+                        response.request_focus();
+                    }
+                    if focused {
+                        crate::full_screen::ring(ui, rect);
+                        ui.memory_mut(|m| m.set_focus_lock_filter(focus_id, egui::EventFilter { tab: true, horizontal_arrows: true, vertical_arrows: true, escape: true }));
+                    }
+                    screen = Some((rect, response.contains_pointer()));
+                });
                 let words = match on.hold {
                     Hold::No if on.machine.typing() => tr("Typing it in\u{2026}"),
                     Hold::No if focused => tr("The keys are where they are on its keyboard, and End is Copy. The mouse's middle button is Menu. Click the text to type there again."),

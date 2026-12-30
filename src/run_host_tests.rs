@@ -892,6 +892,34 @@ fn an_sjasmplus_next_project_writes_its_own_nex_and_runs_it() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
+/// F9 on a program for the DSP3210 brings the 68000 source that takes it in to the front, with what's been typed saved.
+#[test]
+fn a_dsp_program_runs_by_the_source_that_takes_it_in() {
+    crate::highlight::load_now();
+    let (mut app, _ctx) = app_with("");
+    let folder = std::env::temp_dir().join(format!("limoniter-dsp-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("rings.dsp");
+    std::fs::write(&path, "    .org 0x5003F220\nstart: nop\n").unwrap();
+    std::fs::write(folder.join("another.s"), "\tnop\t; incdsp \"rings.dsp\"\n").unwrap();
+    assert!(app.open_path(&path));
+    app.doc().update_syntax();
+    assert_eq!(app.doc_cpu(app.active), Some(crate::assemblers::Cpu::Dsp3210));
+    // By itself it's saved as its bytes.
+    app.leave_dsp_for_its_program();
+    assert_eq!(app.doc().name(), "rings.dsp");
+    app.assemble_and_save();
+    assert_eq!(std::fs::read(folder.join("rings.bin")).unwrap(), [0x80, 0, 0, 0]);
+    std::fs::write(folder.join("main.s"), "\tSECTION a,CODE\n\tmove.w\t$DFF006,d0\n\trts\nRings:\tINCDSP\t\"rings.dsp\"\n").unwrap();
+    app.doc().text.move_caret(1, 0, false);
+    app.doc().text.paste_text("    r1 = 5\n", false);
+    app.leave_dsp_for_its_program();
+    assert_eq!(app.doc().name(), "main.s");
+    assert!(std::fs::read_to_string(&path).unwrap().contains("r1 = 5"), "what was typed is saved first");
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
 #[test]
 fn a_dot_command_is_saved_and_f9_says_where_it_goes() {
     crate::highlight::load_now();

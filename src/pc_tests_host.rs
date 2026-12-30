@@ -138,7 +138,7 @@ impl Limoniter {
 pub(crate) fn pc_for_test(saved: &Saved) -> Box<crate::pc::machine::Pc> {
     let bytes = std::fs::read(saved.folder.join(pc_tests::FLOPPY)).unwrap();
     let run = Runnable { machine: Machine::Pc, format: Format::Img, name: "test".into(), bytes: Arc::new(bytes) };
-    super::pc_host::PcRun::start(&run, Some(saved.clone()), None).unwrap().take_pc()
+    super::pc_host::PcRun::start(&run, Some(saved.clone()), None, None).unwrap().take_pc()
 }
 
 #[cfg(test)]

@@ -10,6 +10,8 @@
 //! How To Code for the ZX Spectrum builds and tests its examples this way.
 //!
 //! An OUTPUT ending .a26 makes 6502 source into an Atari 2600 cartridge, as F9 makes it.
+//!
+//! A SOURCE ending .dsp is a program for the DSP3210, whose bytes are written as they are.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -49,7 +51,7 @@ pub fn run(args: &[OsString]) -> i32 {
             let _ = windows::Win32::System::Console::AttachConsole(windows::Win32::System::Console::ATTACH_PARENT_PROCESS);
         }
     }
-    let usage = crate::i18n::tr("Usage: limoniter --assemble SOURCE OUTPUT [NAME=VALUE...] (OUTPUT ending .tap, .sna or .nex for Z80 source, .a26 for Atari 2600 source)");
+    let usage = crate::i18n::tr("Usage: limoniter --assemble SOURCE OUTPUT [NAME=VALUE...] (OUTPUT ending .tap, .sna or .nex for Z80 source, .a26 for Atari 2600 source; or SOURCE ending .dsp, for the DSP3210)");
     let (Some(source), Some(output)) = (args.get(1).map(PathBuf::from), args.get(2).map(PathBuf::from)) else {
         eprintln!("{usage}");
         return 2;
@@ -96,12 +98,25 @@ pub fn run(args: &[OsString]) -> i32 {
 /// The program the output's ending asks for: a Spectrum's or Next's from Z80 source (.tap, .sna, .nex), an Atari
 /// 2600's from 6502 source (.a26), else an Amiga's from 68000 source.
 pub fn assemble_for(source: &Path, text: &str, output: &Path) -> Result<Vec<u8>, Vec<String>> {
+    let own = source.extension().map(|e| e.to_string_lossy().to_ascii_lowercase());
+    if own.as_deref() == Some("dsp") {
+        return assemble_dsp(source, text);
+    }
     let ending = output.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
     match ending.as_str() {
         "tap" | "sna" | "nex" => assemble_z80(source, text, &ending),
         "a26" => assemble_2600(source, text),
         _ => assemble(source, text),
     }
+}
+
+/// A program for the DSP3210: its bytes as they are.
+fn assemble_dsp(source: &Path, text: &str) -> Result<Vec<u8>, Vec<String>> {
+    let made = crate::assemblers::assemble_own(crate::assemblers::Cpu::Dsp3210, source, text).assembly;
+    if made.ok() {
+        return Ok(made.chunks.into_iter().flat_map(|chunk| chunk.bytes).collect());
+    }
+    Err(made.problems.iter().map(|p| format!("{}:{}: {}", made.files[p.file].display(), p.line + 1, p.message)).collect())
 }
 
 /// Z80 source made into what F9 runs, as a .tap or .nex; or, for a .sna, that tape loaded on the built-in

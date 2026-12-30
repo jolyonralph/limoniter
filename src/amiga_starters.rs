@@ -11,6 +11,12 @@ pub const DEMO: &str = include_str!("starters/amiga_demo.s");
 /// The copper-only starter: system takeover and a colour gradient made by the copper.
 pub const COPPER: &str = include_str!("starters/amiga_copper.s");
 
+/// The bouncing ball for the AAA chips, on the AAA model of the built-in Amiga: a hardware demo in chunky pixels.
+pub const AAA_BOING: &str = include_str!("starters/amiga_aaa_boing.s");
+
+/// OS Bench: how fast graphics.library and Intuition draw on any of an Amiga's screens, old or AAA's.
+pub const BENCH: &str = include_str!("starters/amiga_bench.s");
+
 #[cfg(test)]
 mod tests {
     use super::*;

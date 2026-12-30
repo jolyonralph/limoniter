@@ -132,7 +132,7 @@ pub fn kind_for_file(path: Option<&Path>, language: &str, format: &crate::codec:
     if path.and_then(Path::file_name).is_some_and(|n| crate::protracker::named_as_module(&n.to_string_lossy()) || crate::sid::named_as_sid(&n.to_string_lossy())) && language != "Modula-2" {
         return Some(Kind::Module);
     }
-    if path.and_then(Path::file_name).is_some_and(|n| crate::chiptune::is_vgm_or_ay(&[], &n.to_string_lossy()) || crate::st_music::named_as_sndh(&n.to_string_lossy()) || crate::st_music::named_as_ym(&n.to_string_lossy()) || crate::tracker::named_as_pc_module(&n.to_string_lossy()) || crate::midi_file::named_as_midi(&n.to_string_lossy())) {
+    if path.and_then(Path::file_name).is_some_and(|n| crate::chiptune::is_vgm_ay_or_tfmx(&[], &n.to_string_lossy()) || crate::st_music::named_as_sndh(&n.to_string_lossy()) || crate::st_music::named_as_ym(&n.to_string_lossy()) || crate::tracker::named_as_pc_module(&n.to_string_lossy()) || crate::midi_file::named_as_midi(&n.to_string_lossy())) {
         return Some(Kind::Module);
     }
     if extension.as_deref().is_some_and(|e| crate::sound::ENDINGS.contains(&e) && e != "snd") {
@@ -268,7 +268,7 @@ pub fn render_bytes(kind: Kind, bytes: &[u8], format: &crate::codec::TextFormat,
                 Err(why) => FromBytes::Nothing(why),
             };
         }
-        if crate::chiptune::is_vgm_or_ay(&bytes[..bytes.len().min(16)], &name) {
+        if crate::chiptune::is_vgm_ay_or_tfmx(&bytes[..bytes.len().min(16)], &name) {
             return match crate::chiptune::open(bytes, &name) {
                 Ok(file) => FromBytes::Blocks(file.info.blocks()),
                 Err(why) => FromBytes::Nothing(why),

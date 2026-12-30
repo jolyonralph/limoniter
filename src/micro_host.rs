@@ -504,6 +504,7 @@ impl Limoniter {
                 ui.label(RichText::new(title).color(theme::text_dim()).size(12.5));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     stop = crate::access::called(ui.add(Button::new(RichText::new(crate::i18n::tr("\u{D7}")).color(theme::text_dim())).frame(false)), "Switch it off").on_hover_text(crate::i18n::tr("Switch it off")).clicked();
+                    crate::full_screen::button(ui);
                     // What the ZX80's own SAVE saved, kept to be saved as a file.
                     if let Micro::Zx80(m) = machine.as_ref()
                         && !m.saved().is_empty()
@@ -576,19 +577,21 @@ impl Limoniter {
                     ui.add_space((ui.available_width() - width).max(0.0) / 2.0);
                     ui.allocate_exact_size(size, egui::Sense::hover())
                 }).inner;
-                let response = ui.interact(rect, focus_id, egui::Sense::click());
-                crate::access::named(&response, egui::Role::Canvas, &crate::i18n::tf!("The {name}'s screen: typing goes to the {name} while it has the keyboard"));
-                if let Some(texture) = texture {
-                    ui.painter().image(texture.id(), rect, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
-                }
-                if response.clicked() {
-                    response.request_focus();
-                }
-                if focused {
-                    ui.painter().rect_stroke(rect, 0.0, egui::Stroke::new(2.0, theme::accent()), egui::StrokeKind::Outside);
-                    ui.memory_mut(|m| m.set_focus_lock_filter(focus_id, egui::EventFilter { tab: true, horizontal_arrows: true, vertical_arrows: true, escape: true }));
-                }
-                control_hints_host::screen_hints(ui, &response, focused, &hint);
+                crate::full_screen::Screen::new(focus_id).show(ui, rect, |ui, rect, _| {
+                    let response = ui.interact(rect, focus_id, egui::Sense::click());
+                    crate::access::named(&response, egui::Role::Canvas, &crate::i18n::tf!("The {name}'s screen: typing goes to the {name} while it has the keyboard"));
+                    if let Some(texture) = texture {
+                        ui.painter().image(texture.id(), rect, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
+                    }
+                    if response.clicked() {
+                        response.request_focus();
+                    }
+                    if focused {
+                        crate::full_screen::ring(ui, rect);
+                        ui.memory_mut(|m| m.set_focus_lock_filter(focus_id, egui::EventFilter { tab: true, horizontal_arrows: true, vertical_arrows: true, escape: true }));
+                    }
+                    control_hints_host::screen_hints(ui, &response, focused, &hint);
+                });
                 let words = match (error.as_ref(), machine.as_ref()) {
                     (Some(problem), _) => problem.clone(),
                     (None, Micro::Zx80(_)) if focused => crate::i18n::tf!("{hint} The picture goes while a program runs, as it did on the ZX80. Click the text to type there again."),

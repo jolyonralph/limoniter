@@ -47,6 +47,20 @@ impl HdGeometry {
         usize::from(self.cylinders) * usize::from(self.heads) * usize::from(self.sectors) * 512
     }
 
+    /// The shape of a saved machine's disk: what its partition table says, whoever made it; Limoniter's own shape, 16
+    /// heads of 63 sectors, for one without a table that's whole cylinders of that; else the likeliest. The controller
+    /// counts cylinders to 1024.
+    pub fn of_image(data: &[u8]) -> Option<HdGeometry> {
+        const OURS: usize = 16 * 63 * 512;
+        let blank = data.get(510..512) != Some(&[0x55, 0xAA][..]);
+        let shape = if blank && !data.is_empty() && data.len().is_multiple_of(OURS) {
+            HdGeometry { cylinders: (data.len() / OURS).min(1024) as u16, heads: 16, sectors: 63 }
+        } else {
+            HdGeometry::guess(data)?
+        };
+        Some(HdGeometry { cylinders: shape.cylinders.min(1024), ..shape })
+    }
+
     /// The shape of an image of `data`: from its partition table if it has one, else 17 sectors and the fewest heads
     /// that keep the cylinders within 1024.
     pub fn guess(data: &[u8]) -> Option<HdGeometry> {
@@ -83,12 +97,16 @@ impl HdGeometry {
     }
 }
 
+/// How much of a disk is written back at once.
+const PIECE: usize = 16 * 1024;
+
 /// A hard disk: a raw image and its shape.
 #[derive(Clone, Debug)]
 pub struct HardDisk {
     pub geometry: HdGeometry,
     pub data: Vec<u8>,
-    pub dirty: bool,
+    /// The pieces of it, of `PIECE` bytes each, written to since they were last kept.
+    pub changed: std::collections::BTreeSet<usize>,
     /// The interleave its tracks were formatted with.
     pub interleave: u8,
 }
@@ -100,12 +118,31 @@ impl HardDisk {
         if data.len() < geometry.bytes() {
             data.resize(geometry.bytes(), 0);
         }
-        Some(HardDisk { geometry, data, dirty: false, interleave: 3 })
+        Some(HardDisk { geometry, data, changed: Default::default(), interleave: 3 })
     }
 
     /// A blank disk, as from the factory.
     pub fn blank(geometry: HdGeometry) -> HardDisk {
-        HardDisk { geometry, data: vec![0; geometry.bytes()], dirty: false, interleave: 3 }
+        HardDisk { geometry, data: vec![0; geometry.bytes()], changed: Default::default(), interleave: 3 }
+    }
+
+    fn touch(&mut self, at: usize, length: usize) {
+        self.changed.extend(at / PIECE..=(at + length - 1) / PIECE);
+    }
+
+    /// Writes what's changed to the disk's image, `length` bytes long, and nothing else of it: it's a person's disk, so
+    /// it's never cut short to be written again whole.
+    pub fn keep(&mut self, image: &mut (impl std::io::Write + std::io::Seek), length: usize) -> std::io::Result<()> {
+        let end = length.min(self.data.len());
+        while let Some(piece) = self.changed.first().copied() {
+            let (from, to) = (piece * PIECE, ((piece + 1) * PIECE).min(end));
+            if from < to {
+                image.seek(std::io::SeekFrom::Start(from as u64))?;
+                image.write_all(&self.data[from..to])?;
+            }
+            self.changed.remove(&piece);
+        }
+        image.flush()
     }
 
     /// The byte offset of a sector (counted from 0), if it's on the disk.
@@ -572,7 +609,7 @@ impl Hdc {
                 let Some(disk) = self.disks[drive].as_mut() else { return self.finish(ERR_NOT_READY) };
                 let Some(at) = disk.offset(cylinder, head, sector) else { return self.finish(ERR_RECORD_NOT_FOUND) };
                 disk.data[at..at + 512].copy_from_slice(&self.buf[..512]);
-                disk.dirty = true;
+                disk.touch(at, 512);
                 self.blocks_left -= 1;
                 if self.blocks_left == 0 {
                     return self.finish(ERR_NONE);
@@ -591,7 +628,7 @@ impl Hdc {
                 if let Some(at) = disk.offset(cylinder, head, 0) {
                     let n = usize::from(disk.geometry.sectors) * 512;
                     disk.data[at..at + n].fill(0);
-                    disk.dirty = true;
+                    disk.touch(at, n);
                 }
                 if self.op != 0x04 {
                     return self.finish(ERR_NONE);
@@ -718,7 +755,7 @@ mod tests {
         let d = hdc.disks[0].as_ref().unwrap();
         let at = d.offset(0, 1, 2).unwrap();
         assert!(d.data[at..at + 1024].iter().all(|b| *b == 0xAB));
-        assert!(d.dirty);
+        assert!(!d.changed.is_empty());
         // Reading a whole track at interleave 3 takes about three turns; at 1, about a turn a sector.
         let mut time = |interleave: u8| {
             hdc.disks[0].as_mut().unwrap().interleave = interleave;
@@ -767,5 +804,39 @@ mod tests {
         command(&mut hdc, [0x0E, 0, 0, 0, 0, 0]);
         assert_eq!(hdc.read(0x320), 0);
         assert_eq!(hdc.read(0x320), 1);
+    }
+
+    #[test]
+    fn a_disk_from_elsewhere_keeps_its_own_shape() {
+        // An XT's 10 MB disk: one partition that ends on head 3, sector 17.
+        let mut xt = vec![0; HdGeometry::XT_10MB.bytes()];
+        xt[0x1BE..0x1BE + 8].copy_from_slice(&[0x80, 0, 2, 0, 1, 3, 0x51, 0x30]);
+        xt[510..512].copy_from_slice(&[0x55, 0xAA]);
+        assert_eq!(HdGeometry::of_image(&xt), Some(HdGeometry::XT_10MB));
+        let blank = vec![0; 20 * 16 * 63 * 512];
+        assert_eq!(HdGeometry::of_image(&blank), Some(HdGeometry { cylinders: 20, heads: 16, sectors: 63 }));
+        // One made here, formatted.
+        let path = std::env::temp_dir().join(format!("limoniter-hdc-shape-{}.img", std::process::id()));
+        crate::hard_disk::make_pc(&path, 5, crate::hard_disk::PcDisk::Dos2, "").unwrap();
+        let ours = HdGeometry::of_image(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!((ours.heads, ours.sectors), (16, 63));
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn only_what_changed_is_written_to_the_image() {
+        let shape = HdGeometry { cylinders: 4, heads: 4, sectors: 17 };
+        let mut disk = HardDisk::from_image(vec![1; shape.bytes()], Some(shape)).unwrap();
+        disk.data[PIECE * 2 + 5] = 9;
+        disk.touch(PIECE * 2, 512);
+        // The last piece reaches past the image, which stays as long as it was.
+        let length = shape.bytes() - 512;
+        disk.touch(shape.bytes() - 1024, 1024);
+        let mut image = std::io::Cursor::new(vec![7; length]);
+        disk.keep(&mut image, length).unwrap();
+        let image = image.into_inner();
+        let last = (length - 1) / PIECE * PIECE;
+        assert_eq!((image.len(), image[PIECE * 2 + 5], image[last], image[length - 1]), (length, 9, 1, 1));
+        assert!(disk.changed.is_empty() && image[..PIECE * 2].iter().chain(&image[PIECE * 3..last]).all(|b| *b == 7));
     }
 }

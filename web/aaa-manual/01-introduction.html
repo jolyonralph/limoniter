@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>1. Introduction · The AAA Programming Manual</title>
+  <meta name="description" content="AAA was the chip set Commodore designed to follow AA.">
+  <link rel="canonical" href="https://limoniter.com/aaa-manual/01-introduction.html">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://limoniter.com/aaa-manual/01-introduction.html">
+  <meta property="og:site_name" content="Limoniter">
+  <meta property="og:title" content="1. Introduction · The AAA Programming Manual">
+  <meta property="og:description" content="AAA was the chip set Commodore designed to follow AA.">
+  <meta property="og:image" content="https://limoniter.com/images/social.png">
+  <link rel="icon" type="image/png" href="../images/icon.png">
+  <link rel="stylesheet" href="../css/style.css">
+  <script src="../js/main.js" defer></script>
+</head>
+<body>
+  <!-- Made from data/aaa-manual/01-introduction.md by tools/make-howtocode.py. Change that file, not this one. -->
+  <a class="skip" href="#main">Skip to the content</a>
+
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="../index.html">
+        <img src="../images/icon.png" alt="" width="32" height="32">
+        <span>Limoniter</span>
+      </a>
+      <button class="menu-button" aria-expanded="false" aria-controls="nav">Menu</button>
+      <nav id="nav" class="nav">
+        <a href="../index.html#ide">IDE</a>
+        <a href="../index.html#features">Everyday work</a>
+        <a href="../index.html#retro">Older computers</a>
+        <a href="../index.html#machines">Machines</a>
+        <a href="../index.html#send">Send to device</a>
+        <a href="../index.html#screens">Screenshots</a>
+        <a href="../index.html#get">Download</a>
+        <a href="../whats-new.html">What's new</a>
+        <a href="index.html">Guide</a>
+        <a href="https://github.com/jolyonralph/limoniter" class="nav-github">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="section article guide">
+    <div class="wrap guide-layout">
+      <nav class="guide-pages" aria-label="The guide">
+        <p class="guide-pages-title">The AAA Programming Manual</p>
+        <ol>
+<li><a href="index.html">The AAA Programming Manual</a></li>
+<li><a href="01-introduction.html" aria-current="page">1. Introduction</a></li>
+<li><a href="02-the-machine.html">2. The machine</a></li>
+<li><a href="03-a-first-program.html">3. A first program, with the system</a></li>
+<li><a href="04-drawing-and-pixels.html">4. Drawing and pixels</a></li>
+<li><a href="05-programs-for-every-amiga.html">5. Programs for every Amiga</a></li>
+<li><a href="06-taking-the-hardware.html">6. Taking the hardware</a></li>
+<li><a href="07-the-display.html">7. The display</a></li>
+<li><a href="08-the-copper.html">8. The copper</a></li>
+<li><a href="09-the-blitter.html">9. The blitter</a></li>
+<li><a href="10-sprites-and-the-overlay.html">10. Sprites and the overlay</a></li>
+<li><a href="11-sound.html">11. Sound</a></li>
+<li><a href="12-genlock.html">12. Genlock</a></li>
+<li><a href="13-discs-and-disks.html">13. Discs and disks</a></li>
+<li><a href="14-the-dsp.html">14. The DSP3210</a></li>
+<li><a href="15-speed-and-timing.html">15. Speed and timing</a></li>
+<li><a href="16-converting-aa-games-and-demos.html">16. Converting AA games and demos</a></li>
+<li><a href="17-registers.html">17. Index of registers</a></li>
+<li><a href="18-calls.html">18. Index of calls</a></li>
+<li><a href="19-what-isnt-certain.html">19. What isn&#x27;t certain</a></li>
+        </ol>
+      </nav>
+      <div class="guide-page">
+        <p class="back"><a href="../index.html">‹ Limoniter</a></p>
+        <h1>1. Introduction</h1>
+        <div class="article-lead">
+<p>AAA was the chip set Commodore designed to follow AA. The first chips were made and shown working; the machines they were for never were. This manual is about writing programs for an Amiga that has them: the two built into Limoniter, and any that's made to the same description, in an FPGA for instance.</p>
+<p>There are two ways to program one, and the manual has both:</p>
+<ul><li><strong>With the system</strong> (chapters 3 to 5). Kickstart 3.3 is 3.1 with AAA's screens and a few new calls. Your program opens a screen, draws, and shares the machine with others. It can run on an A1200 too. Do this for tools, and for games that don't need every cycle.</li><li><strong>On the hardware</strong> (chapters 6 to 14). You stop the system, have the chips to yourself, and give everything back at the end. Do this for demos, and for games that do.</li></ul>
+<p>Chapter 16 is for people with something written already: how to turn a game or a demo for AA (the A1200 and A4000) into one for AAA.</p>
+        </div>
+<nav class="contents" aria-label="On this page">
+<ul>
+<li><a href="#what-you-need-to-know-already">What you need to know already</a></li>
+<li><a href="#the-examples">The examples</a></li>
+<li><a href="#how-far-to-trust-it">How far to trust it</a></li>
+<li><a href="#numbers-and-words">Numbers and words</a></li>
+</ul>
+</nav>
+<h2 id="what-you-need-to-know-already">What you need to know already</h2>
+<p>Some 68000 assembly, and what an Amiga's copper, blitter and bitplanes are. If you don't, <em>How To Code</em> (also in the Help menu) starts from nothing, and all it says about the older chips is true of these.</p>
+<h2 id="the-examples">The examples</h2>
+<p>Every chapter that shows how to do something has a whole program that does it, in the <code>examples</code> folder. To try one:</p>
+<ol class="steps"><li>Choose <strong>Retro, Amiga, Copy the AAA manual's examples to a folder</strong>.</li><li>Open one, say <code>ch06_start.s</code>.</li><li>Press <strong>F9</strong>, with the built-in Amiga's model set to <strong>Amiga AAA</strong> or <strong>AAA Amiga 5000</strong>. It assembles, goes on a floppy, and starts.</li></ol>
+<p>The system's part needs Kickstart 3.3. Limoniter makes that from your own 3.1 ROM, which you tell it about in Settings.</p>
+<p>They're short, and written to be read and not to win prizes for speed. They're under CC0, as the whole manual is: use any of it, for anything.</p>
+<p><code>aaa.i</code> has the registers' names, <code>os.i</code> the system's calls, and <code>start.i</code> takes the machine and gives it back. The examples include them, so keep them beside yours.</p>
+<h2 id="how-far-to-trust-it">How far to trust it</h2>
+<p>Nobody can check this against a finished AAA Amiga. There isn't one. So the manual says where each thing comes from:</p>
+<ul><li>Most is in Commodore's own description of the chips, from 1992 and 1993. The words here are ours, and the facts are theirs.</li><li>Where that gives no answer, or two, Limoniter had to choose. The text says <strong>(chosen)</strong>, and <a href="19-what-isnt-certain.html">chapter 19</a> lists all of those.</li><li>The boards round the chips are ours: how the memory's laid out, the hard disk, the CD-ROM drive. Commodore's plans for those changed often.</li><li>Kickstart 3.3 is ours altogether. Commodore never wrote a version for AAA.</li></ul>
+<p>Every example is assembled and run by Limoniter's tests, and the pictures here are what they drew. That shows that the manual and the emulation agree. It doesn't show that either is right about a chip nobody has.</p>
+<h2 id="numbers-and-words">Numbers and words</h2>
+<p><code>$</code> is hexadecimal. A <strong>word</strong> is 16 bits and a <strong>longword</strong> 32. <strong>Video RAM</strong> is what older Amigas call chip memory; AmigaDOS still does. A <strong>pen</strong> is a number that's looked up in the colour table. A <strong>line</strong> is one row of the display, from left to right.</p>
+<p>---</p>
+        <nav class="pager" aria-label="Back and next">
+<a class="pager-back" href="index.html"><span>Back</span>The AAA Programming Manual</a>
+<a class="pager-next" href="02-the-machine.html"><span>Next</span>2. The machine</a>
+        </nav>
+      </div>
+    </div>
+  </main>
+
+  <footer class="bottom">
+    <div class="wrap bottom-inner">
+      <p><img src="../images/icon.png" alt="" width="20" height="20"> The AAA Programming Manual is CC0: copy it, change it, use it for anything. Limoniter is free software under the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>.</p>
+      <p><a href="../index.html#name">Why is it called Limoniter?</a> · <a href="https://github.com/jolyonralph/limoniter">GitHub</a> · <a href="../features.html">Full feature list</a> · <a href="../formats.html">File formats</a> · <a href="../whats-new.html">What's new</a> · <a href="../compare.html">How it compares</a></p>
+    </div>
+  </footer>
+
+  <dialog class="lightbox" aria-label="Screenshot">
+    <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    <img alt="">
+  </dialog>
+</body>
+</html>

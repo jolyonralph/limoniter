@@ -73,6 +73,8 @@ fn macros_repeats_and_conditions() {
     // sjasmplus's way round, MACRO first.
     assert_eq!(bytes("  macro twice x\n  db x,x\n  endm\n  twice 7\n"), vec![7, 7]);
     assert_eq!(bytes("  ifdef nothing\n  nop\n  endif\n  ifndef nothing\n  ret\n  endif\n"), vec![0xC9]);
+    // A label in front of one, when it's among what's assembled.
+    assert_eq!(bytes("  nop\nhere: ifdef nothing\n  nop\nthere: endif\n  ret\n  defb here\n").last(), Some(&1));
 }
 
 #[test]
@@ -586,6 +588,21 @@ fn the_settings_processor_is_used_until_the_source_chooses() {
 }
 
 /// Each line alone, for the 68000: its bytes, errors and warnings.
+/// Devpac and vasm shift first, then and, exclusive or and or, and only then multiply and add.
+#[test]
+fn the_68000s_bits_come_first() {
+    let (bytes, ..) = m68k_line("\tdc.l 40<<16+258,1+2<<4,3*1<<2,$F0|$0F*2,7&3+1,16-8>>1,2+3*4");
+    let longs: Vec<u32> = bytes.as_chunks().0.iter().map(|&long| u32::from_be_bytes(long)).collect();
+    assert_eq!(longs, [40 * 65_536 + 258, 33, 12, 510, 4, 12, 14]);
+}
+
+/// Devpac's RS leaves no room: it gives its labels offsets, one after another.
+#[test]
+fn rs_gives_offsets() {
+    let text = "\trsreset\nfirst\trs.l\t1 ; one\nnext:\trs.w 3\nsize\trs.b\t0\n\trsset\t100\nlast\trs\t1\n\tdc.w\tfirst,next,size,last\n";
+    assert_eq!(m68k_line(text), (vec![0, 0, 0, 4, 0, 10, 0, 100], Vec::new(), Vec::new()));
+}
+
 fn m68k_line(line: &str) -> (Vec<u8>, Vec<String>, Vec<String>) {
     let a = assemble(&m68k::M68k, Path::new("t.s"), &format!("\tmachine 68010\n{line}\n"), &no_files);
     (a.chunks.iter().flat_map(|c| c.bytes.iter().copied()).collect(), a.problems.into_iter().map(|p| p.message).collect(), a.warnings.into_iter().map(|w| w.message).collect())

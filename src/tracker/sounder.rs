@@ -102,8 +102,12 @@ impl Plan {
 struct Note {
     voice: Voice,
     velocity: u8,
-    /// Its speed before the bend wheel.
+    /// Its speed before the bend wheel, and the sample that's for.
     rate: f64,
+    own: usize,
+    /// What its instrument's program makes of its volume and its speed.
+    level: f32,
+    faster: f64,
     /// Where its own sample has it, 0 to 1.
     pan: f32,
     /// Samples left of this tick of the song's.
@@ -219,8 +223,8 @@ impl Instrument for Sounder {
         // A module's own tracks are to the left and the right; a key belongs to none of them, so it's in the middle.
         let pan = data.pan.or(made_with.and_then(|i| song.instruments.get(i)).and_then(|i| i.pan)).unwrap_or(128);
         let rate = song.period_rate(song.note_period(played, sample, None), sample);
-        let voice = Voice { sample, instrument: made_with, on: true, fade: 1.0, ..Voice::default() };
-        self.notes[place] = Note { voice, velocity, rate, pan: f32::from(pan) / 255.0, left_in_tick: 0, changes: self.changes };
+        let voice = Voice { sample, instrument: made_with, on: true, fade: 1.0, note: played, ..Voice::default() };
+        self.notes[place] = Note { voice, velocity, rate, own: sample, level: 1.0, faster: 1.0, pan: f32::from(pan) / 255.0, left_in_tick: 0, changes: self.changes };
     }
 
     fn release(&mut self, place: usize) {
@@ -231,9 +235,14 @@ impl Instrument for Sounder {
             (voice.released, voice.fading) = (true, true);
             return;
         }
+        let program = voice.instrument.and_then(|i| song.instruments.get(i)).map_or(&[][..], |i| &i.program[..]);
+        if super::program::hears_letting_go(program) {
+            voice.released = true;
+            return;
+        }
         // With no envelope, a note off silences it. A drum or a plucked string that ends by itself is left to, unless
         // the note off is to be written too: an Amiga song has none.
-        let goes_on = song.samples.get(voice.sample).is_some_and(|s| s.loop_kind != Loop::None || s.sustain.is_some());
+        let goes_on = !program.is_empty() || song.samples.get(voice.sample).is_some_and(|s| s.loop_kind != Loop::None || s.sustain.is_some());
         if goes_on || self.plan.cuts && (self.track || song.format != Format::Mod) {
             Self::vanish(voice, self.rate);
         }
@@ -243,22 +252,29 @@ impl Instrument for Sounder {
         let song = &*self.song;
         let gain = song.gain();
         let heard = self.heard;
-        let Note { voice, velocity, rate, pan, left_in_tick, changes } = &mut self.notes[place];
-        let Some(sample) = song.samples.get(voice.sample) else { return false };
-        let volume = self.plan.volumes.get(voice.sample).copied().unwrap_or(0);
+        let Note { voice, velocity, rate, own: first, level, faster, pan, left_in_tick, changes } = &mut self.notes[place];
+        let Some(sample) = song.samples.get(*first) else { return false };
+        let volume = self.plan.volumes.get(*first).copied().unwrap_or(0);
         let own = f32::from(touch(volume, *velocity)) / 64.0 * f32::from(sample.global_volume) / 64.0;
         let mut done = 0;
         if self.track && std::mem::replace(changes, self.changes) != self.changes && *left_in_tick > 0 && !voice.vanishing {
             // The controllers are heard where the song has them, and not at the note's next tick.
-            voice.rate = *rate * heard.bend();
-            (voice.volume, voice.pan) = (own * heard.volume * heard.expression, heard.pan_of(*pan));
+            voice.rate = *rate * *faster * heard.bend();
+            (voice.volume, voice.pan) = (own * *level * heard.volume * heard.expression, heard.pan_of(*pan));
             voice.aim();
         }
-        while voice.on && done < left.len() {
+        while (voice.on || voice.waits(song)) && done < left.len() {
             if *left_in_tick == 0 {
-                voice.rate = *rate * heard.bend();
+                if !voice.vanishing && let Some(now) = voice.run(song, *first) {
+                    (*level, *faster) = (now.level, now.faster);
+                    if voice.vanishing {
+                        // It has stopped itself, so nothing below tells it to fall silent.
+                        voice.aim();
+                    }
+                }
+                voice.rate = *rate * *faster * heard.bend();
                 if !voice.vanishing {
-                    (voice.volume, voice.pan) = (own * heard.volume * heard.expression, heard.pan_of(*pan));
+                    (voice.volume, voice.pan) = (own * *level * heard.volume * heard.expression, heard.pan_of(*pan));
                     if voice.released && let Some(instrument) = voice.instrument.and_then(|i| song.instruments.get(i)) {
                         // FastTracker 2 would let a note with nothing to end it go on for ever.
                         let over = instrument.volume.ended(voice.volume_tick, true);
@@ -271,10 +287,11 @@ impl Instrument for Sounder {
                     }
                     voice.tick(song, 1.0);
                 }
-                *left_in_tick = tick_samples(self.rate, song.tempo.into());
+                *left_in_tick = tick_samples(self.rate, f64::from(song.tempo));
             }
             let n = (*left_in_tick).min(left.len() - done);
             let (l, r) = (&mut left[done..done + n], &mut right[done..done + n]);
+            let sample = song.samples.get(voice.sample).unwrap_or(sample);
             voice.mix(sample, self.rate, self.plan.smooth, n, |i, value, level_left, level_right| {
                 l[i] += value * level_left * gain;
                 r[i] += value * level_right * gain;
@@ -282,7 +299,7 @@ impl Instrument for Sounder {
             *left_in_tick -= n;
             done += n;
         }
-        voice.on
+        voice.on || voice.waits(song)
     }
 
     fn level(&self, place: usize) -> f32 {

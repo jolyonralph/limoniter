@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 /// The endings MAME gives the two chips of a ROM, as (one, the other). Either may hold the high half: the
 /// names say which chip it is on the board, not which half it is, and sets differ.
-const PAIRS: [(&str, &str); 5] = [("u6a", "u6b"), ("u175", "u176"), ("u180", "u181"), ("_hi", "_lo"), (".hi", ".lo")];
+const PAIRS: [(&str, &str); 6] = [("u6a", "u6b"), ("u175", "u176"), ("u180", "u181"), ("_hi", "_lo"), (".hi", ".lo"), ("-hi", "-lo")];
 
 /// Whether some bytes are a zip archive, by their start.
 pub fn is_zip(start: &[u8]) -> bool {
@@ -109,8 +109,11 @@ fn chip_of(name: &str, chip: &str) -> bool {
 }
 
 /// Two chips joined a 16-bit word at a time into a Kickstart, trying each chip first and each byte order, and
-/// keeping the one that has a Kickstart's header and checksum.
+/// keeping the one that has a Kickstart's header and checksum. A chip twice the size with the same in both its halves is
+/// taken as one of them.
 pub fn join(a: &[u8], b: &[u8]) -> Option<OpenedRom> {
+    let once = |chip: &'_ [u8]| if chip.len() == SIZE_512 && chip[..SIZE_256] == chip[SIZE_256..] { SIZE_256 } else { chip.len() };
+    let (a, b) = (&a[..once(a)], &b[..once(b)]);
     if a.len() != b.len() || !a.len().is_multiple_of(2) || ![SIZE_256 / 2, SIZE_256].contains(&a.len()) {
         return None;
     }
@@ -221,5 +224,13 @@ mod tests {
         let (hi2, lo2) = chips(&made_up(SIZE_512, 37, 175), false);
         let several = vec![("a.u6a".to_string(), hi.clone()), ("b.u6a".to_string(), hi2), ("a.u6b".to_string(), lo), ("b.u6b".to_string(), lo2)];
         assert_eq!(in_files(&several, &[]).len(), 2);
+    }
+
+    #[test]
+    fn chips_twice_the_size_are_joined() {
+        let rom = made_up(SIZE_512, 46, 143);
+        let (hi, lo) = chips(&rom, true);
+        let files = [("kick-hi.bin".to_string(), hi.repeat(2)), ("kick-lo.bin".to_string(), lo.repeat(2))];
+        assert_eq!(pairs_in(&files)[0].2.bytes, rom);
     }
 }

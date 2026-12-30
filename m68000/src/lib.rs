@@ -16,7 +16,7 @@
 //! instruction whether to stop there. All that the processor holds is in `State`, to look at, change, save and
 //! put back between instructions.
 
-mod alu;
+pub mod alu;
 mod decode;
 mod execute;
 
@@ -100,6 +100,7 @@ pub trait Bus {
 
 /// All that the processor holds between one instruction and the next.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(limoniter_kept::Kept)]
 pub struct State {
     /// D0 to D7, then A0 to A7, A7 being the stack pointer in use.
     pub r: [u32; 16],
@@ -226,6 +227,7 @@ type Done<V = ()> = Result<V, Abandoned>;
 
 /// The access that went wrong, as the exception's stack frame tells of it.
 #[derive(Clone, Copy, Default)]
+#[derive(limoniter_kept::Kept)]
 struct Fault {
     address: u32,
     write: bool,
@@ -244,9 +246,11 @@ pub enum Ran {
 }
 
 #[derive(Clone)]
+#[derive(limoniter_kept::Kept)]
 pub struct Cpu {
     pub state: State,
     /// Each first word's instruction.
+    #[kept(skip)]
     kinds: &'static [decode::Kind; 0x10000],
     /// The instruction running, as the chip's IRD register has it.
     opcode: u16,
@@ -256,6 +260,8 @@ pub struct Cpu {
     /// In an exception that isn't one of the instruction's own doing, which an error's frame tells of.
     in_exception: bool,
     fault: Fault,
+    /// The vector of the last exception or interrupt taken, for a debugger, which puts 0 here before an instruction.
+    pub taken: u8,
 }
 
 impl Default for Cpu {
@@ -266,7 +272,7 @@ impl Default for Cpu {
 
 impl Cpu {
     pub fn new(state: State) -> Cpu {
-        Cpu { state, kinds: decode::table(), opcode: 0, shown_pc: 0, in_exception: false, fault: Fault::default() }
+        Cpu { state, kinds: decode::table(), opcode: 0, shown_pc: 0, in_exception: false, fault: Fault::default(), taken: 0 }
     }
 
     /// A reset, from the machine's power switch or its reset line: the supervisor's stack pointer and the program
@@ -537,6 +543,7 @@ impl Cpu {
         let at = u32::from(vector) * 4;
         let handler = self.read_long(bus, at, SUPERVISOR_DATA)?;
         self.shown_pc = at;
+        self.taken = vector;
         self.enter(bus, handler)
     }
 

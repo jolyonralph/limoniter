@@ -46,6 +46,9 @@ pub(super) struct RawState {
     /// The planes the palette needs, and the transparent colour if there is one.
     needed: usize,
     transparent: Option<u8>,
+    /// The layouts the picture can be put in, and whether it's HAM, which has as many planes as it has.
+    layouts: &'static [Layout],
+    ham: bool,
     /// The options last worked out, and what they made.
     last: Option<(Options, Result<Exported, String>)>,
     /// Whether `last` was made from the brush.
@@ -59,18 +62,19 @@ pub(super) struct FileBox {
 
 impl RawState {
     pub(super) fn new(page: &Page) -> RawState {
+        let likely = raw::likely(page);
         RawState {
-            layout: Layout::Interleaved,
+            layout: likely.layout,
             planes: None,
-            padding: Padding::Word,
-            bits: 8,
+            padding: likely.padding,
+            bits: likely.bits,
             mask: false,
             mask_colour: false,
             mask_at: MaskAt::After,
             mask_before: false,
             mask_inverted: false,
             clear_as: 0,
-            palette: PaletteForm::None,
+            palette: likely.palette,
             output: Output::Binary,
             label: "picture".into(),
             part: false,
@@ -78,7 +82,9 @@ impl RawState {
             use_brush: false,
             rect: ["0".into(), "0".into(), page.width.to_string(), page.height.to_string()],
             needed: raw::default_planes(page),
-            transparent: page.palette.transparent,
+            transparent: page.palette.transparent.filter(|_| page.is_indexed() && !page.is_ham()),
+            layouts: Layout::of(page),
+            ham: page.is_ham(),
             last: None,
             last_brush: false,
         }
@@ -197,6 +203,10 @@ fn layout_name(l: Layout) -> &'static str {
         Layout::Consecutive => tr("Consecutive bit planes"),
         Layout::Chunky => tr("Chunky pixels"),
         Layout::AtariSt => tr("Atari ST word-interleaved planes"),
+        Layout::PackLut => tr("PackLut (AAA): two pens to 4x4 pixels"),
+        Layout::Words => tr("16-bit pixels (AAA)"),
+        Layout::Guns => tr("24-bit, planes of bytes: blue, green, red (AAA)"),
+        Layout::PackHy => tr("PackHy (AAA): two 24-bit colours to 4x4 pixels"),
     }
 }
 
@@ -214,6 +224,7 @@ fn palette_name(p: PaletteForm) -> &'static str {
         PaletteForm::None => tr("No palette"),
         PaletteForm::Amiga12 => tr("$0RGB words (4 bits a level)"),
         PaletteForm::Aga24 => tr("AGA 24-bit (two words a colour)"),
+        PaletteForm::Long => tr("AAA 24-bit (a longword a colour)"),
         PaletteForm::Rgb => tr("Red, green and blue bytes"),
     }
 }
@@ -269,7 +280,7 @@ fn raw_ui(ui: &mut egui::Ui, r: &mut RawState, page: &Page) -> (Reply, Option<Ex
     let mut reply = Reply::Stay;
     egui::Grid::new("paint-raw-grid").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
         ui.label(tr("Layout"));
-        choose(ui, "paint-raw-layout", &mut r.layout, &Layout::ALL, layout_name);
+        choose(ui, "paint-raw-layout", &mut r.layout, r.layouts, layout_name);
         ui.end_row();
         let chunky = r.layout == Layout::Chunky;
         if chunky {
@@ -279,7 +290,8 @@ fn raw_ui(ui: &mut egui::Ui, r: &mut RawState, page: &Page) -> (Reply, Option<Ex
                     ui.selectable_value(&mut r.bits, b, b.to_string());
                 }
             });
-        } else {
+            ui.end_row();
+        } else if !r.ham && matches!(r.layout, Layout::Interleaved | Layout::Consecutive | Layout::AtariSt) {
             ui.label(tr("Planes"));
             let text = r.planes.map_or_else(|| tf!("As the palette needs ({n})", n = r.needed), |p| p.to_string());
             egui::ComboBox::from_id_salt("paint-raw-planes").selected_text(text).show_ui(ui, |ui| {
@@ -289,8 +301,8 @@ fn raw_ui(ui: &mut egui::Ui, r: &mut RawState, page: &Page) -> (Reply, Option<Ex
                     ui.selectable_value(&mut r.planes, Some(p), p.to_string());
                 }
             });
+            ui.end_row();
         }
-        ui.end_row();
         ui.label(tr("Pad each row to"));
         choose(ui, "paint-raw-pad", &mut r.padding, &Padding::ALL, padding_name);
         ui.end_row();
@@ -317,19 +329,21 @@ fn raw_ui(ui: &mut egui::Ui, r: &mut RawState, page: &Page) -> (Reply, Option<Ex
                 ui.checkbox(&mut r.mask_inverted, tr("Inverted")).on_hover_text(tr("Set where the picture is see-through, for machines that AND with the opposite sense"));
             });
             ui.end_row();
-            if !r.mask_colour {
+            if !r.mask_colour && !r.ham && r.layouts.contains(&Layout::Chunky) {
                 ui.label(tr("See-through pixels are colour"));
                 ui.add(egui::DragValue::new(&mut r.clear_as).range(0..=255));
                 ui.end_row();
             }
         }
-        ui.label(tr("Palette"));
-        choose(ui, "paint-raw-palette", &mut r.palette, &[PaletteForm::None, PaletteForm::Amiga12, PaletteForm::Aga24, PaletteForm::Rgb], palette_name);
-        ui.end_row();
+        if !r.layout.direct() {
+            ui.label(tr("Palette"));
+            choose(ui, "paint-raw-palette", &mut r.palette, &[PaletteForm::None, PaletteForm::Amiga12, PaletteForm::Aga24, PaletteForm::Long, PaletteForm::Rgb], palette_name);
+            ui.end_row();
+        }
         ui.label(tr("Save as"));
         ui.horizontal(|ui| {
             ui.selectable_value(&mut r.output, Output::Binary, tr("A binary file"));
-            ui.selectable_value(&mut r.output, Output::Source, tr("Assembler source (dc.b and dc.w)"));
+            ui.selectable_value(&mut r.output, Output::Source, tr("Assembler source"));
         });
         ui.end_row();
         if r.output == Output::Source {
@@ -365,10 +379,17 @@ fn raw_ui(ui: &mut egui::Ui, r: &mut RawState, page: &Page) -> (Reply, Option<Ex
     match &exported {
         Ok(e) => {
             let (w, h, planes) = (e.width, e.height, e.planes);
-            let what = if r.layout == Layout::Chunky { tf!("{w} by {h} pixels of {planes} bits each") } else { tf!("{w} by {h} pixels in {planes} planes") };
+            let what = match r.layout {
+                Layout::PackLut | Layout::PackHy => tf!("{w} by {h} pixels, packed"),
+                Layout::Chunky | Layout::Words | Layout::Guns => tf!("{w} by {h} pixels of {planes} bits each"),
+                _ => tf!("{w} by {h} pixels in {planes} planes"),
+            };
             ui.label(what);
             let (row, plane, all) = (e.row_bytes, e.plane_bytes, e.data.len());
             ui.label(tf!("{all} bytes of picture: {row} bytes a row, {plane} bytes a plane"));
+            if let Some((changed, blocks)) = e.blocks {
+                ui.label(if changed == 0 { tr("No block of 4x4 pixels has more than two colours, so nothing is lost.").to_string() } else { tf!("{changed} of the {blocks} blocks of 4x4 pixels have more than two colours, and get the nearest two.") });
+            }
             if e.mask_bytes > 0 {
                 let mask = e.mask_bytes;
                 ui.label(tf!("{mask} bytes of them are the mask plane"));

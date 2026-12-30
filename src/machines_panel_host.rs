@@ -97,6 +97,7 @@ fn built_ins() -> Vec<BuiltIn> {
     let mut all = vec![
         BuiltIn { target: Target::Pc, fresh: Fresh::Pc },
         BuiltIn { target: Target::Mac, fresh: Fresh::MacTab },
+        BuiltIn { target: Target::Amiga, fresh: Fresh::Amiga },
         BuiltIn { target: Target::Archimedes, fresh: Fresh::Listing(B::Archimedes) },
         BuiltIn { target: Target::Acorn(super::acorn_host::Model::BbcB), fresh: Fresh::Listing(B::Bbc) },
         BuiltIn { target: Target::Acorn(super::acorn_host::Model::Master), fresh: Fresh::Listing(B::Bbc) },
@@ -142,7 +143,8 @@ fn session_doc(session: &Session) -> Option<u64> {
         | SessionKind::Acorn { doc_id, .. }
         | SessionKind::Archimedes { doc_id, .. }
         | SessionKind::Mac { doc_id, .. }
-        | SessionKind::Pc { doc_id, .. } => Some(*doc_id),
+        | SessionKind::Pc { doc_id, .. }
+        | SessionKind::Amiga { doc_id, .. } => Some(*doc_id),
         SessionKind::App { .. } => None,
     }
 }
@@ -353,6 +355,7 @@ impl Limoniter {
                     Fresh::Listing(_) => crate::i18n::tr("starts at its BASIC").to_string(),
                     Fresh::MacTab => crate::i18n::tr("starts in a tab of its own").to_string(),
                     Fresh::Pc => crate::i18n::tr("starts with the DOS disk chosen on its panel").to_string(),
+                    Fresh::Amiga if matches!(b.target, Target::Amiga) => crate::i18n::tr("starts with an empty floppy").to_string(),
                     Fresh::Amiga => crate::i18n::tr("in the helper's core, with an empty drive").to_string(),
                 };
                 let hover = carried.as_ref().map(|c| self.machines_hover(&row, c));
@@ -428,16 +431,11 @@ impl Limoniter {
         ui.separator();
         let main_front = self.active;
         self.active = at;
-        self.machine_panel(ui);
-        self.atari2600_panel(ui);
-        self.retro_panel(ui);
-        self.vectrex_panel(ui);
-        self.micro_panel(ui);
-        self.acorn_panel(ui);
-        self.archimedes_panel(ui);
-        self.mac_panel(ui, true);
-        self.pc_panel(ui);
-        self.teaching_panel(ui);
+        if self.machine_full_screen(doc_id) {
+            self.full_screen_elsewhere(ui);
+        } else {
+            self.machine_panels(ui, true);
+        }
         self.active = main_front.min(self.docs.len().saturating_sub(1));
     }
 
@@ -523,12 +521,24 @@ impl Limoniter {
                         }
                     }
                     SessionKind::Pc { machine, .. } => {
-                        spot.drives = machine.floppy_labels().iter().enumerate().map(|(d, holds)| mp::Drive { label: if d == 0 { "A:".into() } else { "B:".into() }, holds: holds.clone() }).collect();
+                        spot.drives = machine.floppy_labels().into_iter().map(|(label, holds)| mp::Drive { label, holds }).collect();
                         if machine.is_saved() {
                             spot.hard_disk = HardDisk::Busy;
                         }
                     }
-                    SessionKind::Mac { .. } => spot.drives = vec![mp::Drive { label: crate::i18n::tr("an empty drive").into(), holds: None }],
+                    SessionKind::Amiga { machine, .. } => {
+                        spot.drives = machine.floppy_labels().into_iter().map(|(label, holds)| mp::Drive { label, holds }).collect();
+                        if machine.is_saved() {
+                            spot.hard_disk = HardDisk::Busy;
+                        }
+                    }
+                    SessionKind::Mac { saved, .. } => {
+                        spot.drives = vec![mp::Drive { label: crate::i18n::tr("an empty drive").into(), holds: None }];
+                        if let Some(saved) = saved {
+                            spot.machine = saved.name.clone();
+                            spot.hard_disk = HardDisk::Busy;
+                        }
+                    }
                     _ => {}
                 }
                 spot
@@ -537,7 +547,9 @@ impl Limoniter {
                 let saved = self.machines_panel.saved.iter().find(|s| &s.name == name)?;
                 let target = match saved.kind.as_str() {
                     "pc" => Some(Target::Pc),
+                    "amiga" if crate::machine_settings::is_built_in(saved) => Some(Target::Amiga),
                     "amiga" => Some(Target::Retro(Machine::Amiga)),
+                    "mac" => Some(Target::Mac),
                     _ => None,
                 };
                 let busy = crate::machine_store::lock_is_held(&saved.folder);
@@ -701,10 +713,11 @@ impl Limoniter {
                     }
                     SessionKind::Retro { .. } => (false, true),
                     SessionKind::Pc { machine, .. } => {
-                        let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
-                        if !machine.insert_dropped(drive, &carried.name, bytes) {
-                            return Err(crate::i18n::tr("The built-in PC's drives don't take a floppy of that size.").into());
-                        }
+                        machine.insert(drive, &carried.name, std::fs::read(&path).map_err(|e| e.to_string())?)?;
+                        (false, false)
+                    }
+                    SessionKind::Amiga { machine, .. } => {
+                        machine.insert(drive, &carried.name, std::fs::read(&path).map_err(|e| e.to_string())?)?;
                         (false, false)
                     }
                     SessionKind::Mac { .. } => (true, false),
@@ -742,6 +755,7 @@ impl Limoniter {
                         }
                         match saved.kind.as_str() {
                             "pc" => self.run_pc_with(run, Some(saved))?,
+                            "mac" => self.run_mac_with(run, Some(saved))?,
                             _ => self.run_in_window_with(Machine::Amiga, run, Some(saved))?,
                         }
                     }
@@ -870,6 +884,7 @@ impl Limoniter {
     fn machines_run_fresh(&mut self, target: Target, run: Runnable) -> Result<(), String> {
         match target {
             Target::Pc => self.run_pc_with(run, None),
+            Target::Mac => self.run_mac_with(run, None),
             Target::Retro(machine) => self.run_in_window_with(machine, run, None),
             _ => {
                 self.run_on(target, run);
@@ -881,6 +896,11 @@ impl Limoniter {
     /// Start, on a saved machine: with its first floppy, or as a fresh one of its kind starts, with its hard disks.
     fn machines_start_saved(&mut self, name: &str) -> Result<(), String> {
         let saved = Store::standard().ok_or_else(String::new)?.get(name)?;
+        if saved.kind == "mac" {
+            self.open_saved_mac(saved)?;
+            self.machines_show_front();
+            return Ok(());
+        }
         let floppy = saved.floppy_paths().into_iter().find(|p| p.is_file());
         let run = match &floppy {
             Some(path) => {
@@ -891,6 +911,8 @@ impl Limoniter {
                 Some(bytes) => Runnable { machine: Machine::Pc, format: crate::running::Format::Img, name: "DOS.IMG".into(), bytes: Arc::new(bytes) },
                 None => pc_hello(),
             },
+            // A built-in one starts from its hard disk or the Workbench in its ROM, with nothing in its drive.
+            None if crate::machine_settings::is_built_in(&saved) => Runnable { machine: Machine::Amiga, format: crate::running::Format::Adf, name: name.into(), bytes: Arc::default() },
             None => Runnable { machine: Machine::Amiga, format: crate::running::Format::Adf, name: "Empty.adf".into(), bytes: Arc::new(crate::media::write::Blank::AmigaDd.make("Empty")) },
         };
         self.machines_tab(name);

@@ -343,11 +343,18 @@ fn not_hfs(kind: Option<mac::Kind>) -> String {
 
 /// A blank HFS floppy of 400K, 800K or 1.4MB, as the Finder's Erase Disk leaves one (not made bootable).
 pub fn blank(kilobytes: usize, label: &str) -> Vec<u8> {
-    let sectors = kilobytes * 2;
+    format(kilobytes * 2, label)
+}
+
+/// The same of any number of sectors, for a hard disk's volume: with 65535 allocation blocks at the most, they grow with it.
+pub fn format(sectors: usize, label: &str) -> Vec<u8> {
     let mut bytes = vec![0u8; sectors * 512];
-    let (bitmap_at, first_block) = (3usize, 4usize);
+    let block_sectors = sectors.div_ceil(65_536).max(1);
+    let block_size = block_sectors * 512;
+    let bitmap_at = 3usize;
+    let first_block = bitmap_at + (sectors / block_sectors).div_ceil(4096);
     // The volume ends with the alternate master directory block and a sector kept spare.
-    let blocks = sectors - first_block - 2;
+    let blocks = (sectors - first_block - 2) / block_sectors;
     let tree_blocks = (blocks / 128).max(4);
     let label = mac_name(if label.trim().is_empty() { "Untitled" } else { label }, 27).or_else(|_| mac_name("Untitled", 27)).expect("a plain name is one");
     let date = now();
@@ -360,8 +367,8 @@ pub fn blank(kilobytes: usize, label: &str) -> Vec<u8> {
     put16(m, 14, bitmap_at);
     put16(m, 16, 2 * tree_blocks);
     put16(m, 18, blocks);
-    put32(m, 20, 512);
-    put32(m, 24, 4 * 512);
+    put32(m, 20, block_size as u32);
+    put32(m, 24, (4 * block_size) as u32);
     put16(m, 28, first_block);
     put32(m, 30, FIRST_FREE_ID);
     put16(m, 34, blocks - 2 * tree_blocks);
@@ -369,14 +376,14 @@ pub fn blank(kilobytes: usize, label: &str) -> Vec<u8> {
     m[37..37 + label.len()].copy_from_slice(&label);
     for tree in [Tree::Extents, Tree::Catalog] {
         let first = if tree == Tree::Extents { 0 } else { tree_blocks };
-        put32(m, tree.clump_at(), (tree_blocks * 512) as u32);
-        put32(m, tree.size_at(), (tree_blocks * 512) as u32);
+        put32(m, tree.clump_at(), (tree_blocks * block_size) as u32);
+        put32(m, tree.size_at(), (tree_blocks * block_size) as u32);
         put_runs(&mut m[tree.runs_at()..], &[(first, tree_blocks)]);
     }
     for block in 0..2 * tree_blocks {
         bytes[bitmap_at * 512 + block / 8] |= 0x80 >> (block % 8);
     }
-    let mut hfs = Hfs { bytes, start: 0, length: sectors * 512, disk_copy: false, block_size: 512, blocks_at: first_block * 512, blocks, catalog: Vec::new(), extents: Vec::new(), touched: Vec::new() };
+    let mut hfs = Hfs { bytes, start: 0, length: sectors * 512, disk_copy: false, block_size, blocks_at: first_block * 512, blocks, catalog: Vec::new(), extents: Vec::new(), touched: Vec::new() };
     let mut root = vec![0u8; 70];
     root[0] = FOLDER;
     put32(&mut root, 6, ROOT);

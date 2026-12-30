@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>18. Index of calls · The AAA Programming Manual</title>
+  <meta name="description" content="What Kickstart 3.3 adds to 3.1.">
+  <link rel="canonical" href="https://limoniter.com/aaa-manual/18-calls.html">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://limoniter.com/aaa-manual/18-calls.html">
+  <meta property="og:site_name" content="Limoniter">
+  <meta property="og:title" content="18. Index of calls · The AAA Programming Manual">
+  <meta property="og:description" content="What Kickstart 3.3 adds to 3.1.">
+  <meta property="og:image" content="https://limoniter.com/images/social.png">
+  <link rel="icon" type="image/png" href="../images/icon.png">
+  <link rel="stylesheet" href="../css/style.css">
+  <script src="../js/main.js" defer></script>
+</head>
+<body>
+  <!-- Made from data/aaa-manual/18-calls.md by tools/make-howtocode.py. Change that file, not this one. -->
+  <a class="skip" href="#main">Skip to the content</a>
+
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="../index.html">
+        <img src="../images/icon.png" alt="" width="32" height="32">
+        <span>Limoniter</span>
+      </a>
+      <button class="menu-button" aria-expanded="false" aria-controls="nav">Menu</button>
+      <nav id="nav" class="nav">
+        <a href="../index.html#ide">IDE</a>
+        <a href="../index.html#features">Everyday work</a>
+        <a href="../index.html#retro">Older computers</a>
+        <a href="../index.html#machines">Machines</a>
+        <a href="../index.html#send">Send to device</a>
+        <a href="../index.html#screens">Screenshots</a>
+        <a href="../index.html#get">Download</a>
+        <a href="../whats-new.html">What's new</a>
+        <a href="index.html">Guide</a>
+        <a href="https://github.com/jolyonralph/limoniter" class="nav-github">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="section article guide">
+    <div class="wrap guide-layout">
+      <nav class="guide-pages" aria-label="The guide">
+        <p class="guide-pages-title">The AAA Programming Manual</p>
+        <ol>
+<li><a href="index.html">The AAA Programming Manual</a></li>
+<li><a href="01-introduction.html">1. Introduction</a></li>
+<li><a href="02-the-machine.html">2. The machine</a></li>
+<li><a href="03-a-first-program.html">3. A first program, with the system</a></li>
+<li><a href="04-drawing-and-pixels.html">4. Drawing and pixels</a></li>
+<li><a href="05-programs-for-every-amiga.html">5. Programs for every Amiga</a></li>
+<li><a href="06-taking-the-hardware.html">6. Taking the hardware</a></li>
+<li><a href="07-the-display.html">7. The display</a></li>
+<li><a href="08-the-copper.html">8. The copper</a></li>
+<li><a href="09-the-blitter.html">9. The blitter</a></li>
+<li><a href="10-sprites-and-the-overlay.html">10. Sprites and the overlay</a></li>
+<li><a href="11-sound.html">11. Sound</a></li>
+<li><a href="12-genlock.html">12. Genlock</a></li>
+<li><a href="13-discs-and-disks.html">13. Discs and disks</a></li>
+<li><a href="14-the-dsp.html">14. The DSP3210</a></li>
+<li><a href="15-speed-and-timing.html">15. Speed and timing</a></li>
+<li><a href="16-converting-aa-games-and-demos.html">16. Converting AA games and demos</a></li>
+<li><a href="17-registers.html">17. Index of registers</a></li>
+<li><a href="18-calls.html" aria-current="page">18. Index of calls</a></li>
+<li><a href="19-what-isnt-certain.html">19. What isn&#x27;t certain</a></li>
+        </ol>
+      </nav>
+      <div class="guide-page">
+        <p class="back"><a href="../index.html">‹ Limoniter</a></p>
+        <h1>18. Index of calls</h1>
+        <div class="article-lead">
+<p>What Kickstart 3.3 adds to 3.1. All are in graphics.library, version 43, whose base goes in <code>A6</code>. <code>D0</code>, <code>D1</code>, <code>A0</code> and <code>A1</code> aren't kept, as always. Rectangles include their last row and column.</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Offset</th>
+<th scope="col">Call</th>
+<th scope="col">Registers</th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">−1080</th>
+<td><code>ReadChunkyPixels(rp, x1, y1, x2, y2, array, rowBytes)</code></td>
+<td>A0, D0–D3, A2, D4</td>
+</tr>
+<tr>
+<th scope="row">−1086</th>
+<td><code>WriteRGBPixels(rp, x1, y1, x2, y2, array, rowBytes, format)</code></td>
+<td>A0, D0–D3, A2, D4, D5</td>
+</tr>
+<tr>
+<th scope="row">−1092</th>
+<td><code>ReadRGBPixels(rp, x1, y1, x2, y2, array, rowBytes, format)</code></td>
+<td>A0, D0–D3, A2, D4, D5</td>
+</tr>
+<tr>
+<th scope="row">−1098</th>
+<td><code>FillRGB(rp, x1, y1, x2, y2, colour)</code></td>
+<td>A0, D0–D3, D4</td>
+</tr>
+<tr>
+<th scope="row">−1104</th>
+<td><code>LockChunky(bitmap, info)</code></td>
+<td>A0, A1</td>
+</tr>
+<tr>
+<th scope="row">−1110</th>
+<td><code>UnlockChunky(bitmap)</code></td>
+<td>A0</td>
+</tr>
+</tbody></table></div>
+<p><strong>ReadChunkyPixels</strong> gives a byte for each pixel, its pen. It works on planes too.</p>
+<p><strong>WriteRGBPixels</strong> and <strong>ReadRGBPixels</strong> answer how many pixels there were, or 0 for a bitmap that isn't chunky. The formats:</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col"></th>
+<th scope="col"></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">0</th>
+<td>three bytes: red, green, blue</td>
+</tr>
+<tr>
+<th scope="row">1</th>
+<td>four: nothing, red, green, blue</td>
+</tr>
+<tr>
+<th scope="row">2</th>
+<td>a word: <code>0RRRRRGGGGGBBBBB</code></td>
+</tr>
+</tbody></table></div>
+<p>On a screen of pens, writing finds the nearest and reading gives the pen's colour.</p>
+<p><strong>FillRGB</strong>'s colour is <code>$00RRGGBB</code>.</p>
+<p><strong>LockChunky</strong> answers the first pixel's address, or 0, and fills in five longwords:</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Offset</th>
+<th scope="col"></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">0</th>
+<td>the first pixel's address</td>
+</tr>
+<tr>
+<th scope="row">4</th>
+<td>bytes from row to row</td>
+</tr>
+<tr>
+<th scope="row">8</th>
+<td>width</td>
+</tr>
+<tr>
+<th scope="row">12</th>
+<td>height</td>
+</tr>
+<tr>
+<th scope="row">16</th>
+<td>bytes to a pixel, 1 or 2</td>
+</tr>
+</tbody></table></div>
+        </div>
+<nav class="contents" aria-label="On this page">
+<ul>
+<li><a href="#calls-of-3-1-s-that-matter-here">Calls of 3.1's that matter here</a></li>
+<li><a href="#the-modes">The modes</a></li>
+<li><a href="#cd-device">cd.device</a></li>
+</ul>
+</nav>
+<h2 id="calls-of-3-1-s-that-matter-here">Calls of 3.1's that matter here</h2>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Library</th>
+<th scope="col">Offset</th>
+<th scope="col">Call</th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">graphics</th>
+<td>−1056</td>
+<td><code>WriteChunkyPixels</code>: as <code>ReadChunkyPixels</code>, the other way</td>
+</tr>
+<tr>
+<th scope="row">graphics</th>
+<td>−798</td>
+<td><code>ModeNotAvailable(id)</code>: D0</td>
+</tr>
+<tr>
+<th scope="row">graphics</th>
+<td>−918</td>
+<td><code>AllocBitMap(width, height, depth, flags, friend)</code>: D0–D3, A0</td>
+</tr>
+<tr>
+<th scope="row">graphics</th>
+<td>−960</td>
+<td><code>GetBitMapAttr(bitmap, what)</code>: A0, D1</td>
+</tr>
+<tr>
+<th scope="row">graphics</th>
+<td>−882</td>
+<td><code>LoadRGB32(viewport, table)</code>: A0, A1</td>
+</tr>
+<tr>
+<th scope="row">graphics</th>
+<td>−888</td>
+<td><code>SetChipRev(which)</code>: D0</td>
+</tr>
+<tr>
+<th scope="row">graphics</th>
+<td>−270</td>
+<td><code>WaitTOF()</code></td>
+</tr>
+<tr>
+<th scope="row">graphics</th>
+<td>−456, −462</td>
+<td><code>OwnBlitter()</code>, <code>DisownBlitter()</code></td>
+</tr>
+<tr>
+<th scope="row">intuition</th>
+<td>−612</td>
+<td><code>OpenScreenTagList(new, tags)</code>: A0, A1</td>
+</tr>
+</tbody></table></div>
+<h2 id="the-modes">The modes</h2>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">ID</th>
+<th scope="col"></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row"><code>$00AA9000</code>, <code>$00AB9000</code></th>
+<td>640x480 in 256 colours, and 32,768</td>
+</tr>
+<tr>
+<th scope="row"><code>$00AC9000</code>, <code>$00AD9000</code></th>
+<td>800x560</td>
+</tr>
+<tr>
+<th scope="row"><code>$00AE9000</code></th>
+<td>1024x768 in 256</td>
+</tr>
+<tr>
+<th scope="row"><code>$00BA1000</code>, <code>$00BB1000</code></th>
+<td>320x240</td>
+</tr>
+</tbody></table></div>
+<h2 id="cd-device">cd.device</h2>
+<p>Unit 0. An ordinary <code>IOStdReq</code>.</p>
+<div class="table-scroll" tabindex="0"><table class="compare">
+<thead><tr>
+<th scope="col">Number</th>
+<th scope="col"></th>
+<th scope="col"></th>
+</tr></thead><tbody>
+<tr>
+<th scope="row">2</th>
+<td>read</td>
+<td>bytes, in whole blocks of 2048</td>
+</tr>
+<tr>
+<th scope="row">13, 14</th>
+<td>change count, and whether there's a disc (0: yes)</td>
+<td></td>
+</tr>
+<tr>
+<th scope="row">20, 21</th>
+<td>tell me of changes, and stop</td>
+<td></td>
+</tr>
+<tr>
+<th scope="row">32, 33</th>
+<td><code>CD_INFO</code>, <code>CD_CONFIG</code></td>
+<td></td>
+</tr>
+<tr>
+<th scope="row">34, 35</th>
+<td><code>CD_TOCMSF</code>, <code>CD_TOCLSN</code></td>
+<td>what's on it</td>
+</tr>
+<tr>
+<th scope="row">37, 38, 39</th>
+<td><code>CD_PLAYTRACK</code>, <code>CD_PLAYMSF</code>, <code>CD_PLAYLSN</code></td>
+<td>answered when it's over</td>
+</tr>
+<tr>
+<th scope="row">40</th>
+<td><code>CD_PAUSE</code></td>
+<td></td>
+</tr>
+<tr>
+<th scope="row">42, 43</th>
+<td><code>CD_QCODEMSF</code>, <code>CD_QCODELSN</code></td>
+<td>where it's playing</td>
+</tr>
+<tr>
+<th scope="row">44</th>
+<td><code>CD_ATTENUATE</code></td>
+<td>how loud</td>
+</tr>
+<tr>
+<th scope="row">64</th>
+<td>ours: read sound, 2352 bytes a block</td>
+<td></td>
+</tr>
+</tbody></table></div>
+<p><code>CD_READXL</code>, <code>CD_SEARCH</code> and the frame interrupts aren't there.</p>
+<p>---</p>
+        <nav class="pager" aria-label="Back and next">
+<a class="pager-back" href="17-registers.html"><span>Back</span>17. Index of registers</a>
+<a class="pager-next" href="19-what-isnt-certain.html"><span>Next</span>19. What isn&#x27;t certain</a>
+        </nav>
+      </div>
+    </div>
+  </main>
+
+  <footer class="bottom">
+    <div class="wrap bottom-inner">
+      <p><img src="../images/icon.png" alt="" width="20" height="20"> The AAA Programming Manual is CC0: copy it, change it, use it for anything. Limoniter is free software under the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>.</p>
+      <p><a href="../index.html#name">Why is it called Limoniter?</a> · <a href="https://github.com/jolyonralph/limoniter">GitHub</a> · <a href="../features.html">Full feature list</a> · <a href="../formats.html">File formats</a> · <a href="../whats-new.html">What's new</a> · <a href="../compare.html">How it compares</a></p>
+    </div>
+  </footer>
+
+  <dialog class="lightbox" aria-label="Screenshot">
+    <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    <img alt="">
+  </dialog>
+</body>
+</html>
