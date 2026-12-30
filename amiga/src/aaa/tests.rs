@@ -650,7 +650,7 @@ mod whole {
             machine.hardware.disk = Some(super::super::harddisk::HardDisk::new(Box::new(std::fs::read(disk).expect("the hard disk"))));
         }
         machine.hardware.clock = Some(crate::rtc::Clock::new(|| 1_798_385_999 + std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |now| now.as_millis() as i64 / 100 % 600)));
-        machine.hardware.drives.all[0] = Some(Default::default());
+        machine.hardware.drives.all[0] = Some(crate::machine::drive::Drive::new(true));
         if let Ok(adf) = std::env::var("AAA_ADF1") {
             // A high-density drive, and whatever it's to have in it.
             let mut drive = crate::machine::drive::Drive::new(true);
@@ -660,6 +660,9 @@ mod whole {
         machine.hardware.drives.fast = std::env::var("AAA_SLOW").is_err();
         if let Ok(adf) = std::env::var("AAA_ADF") {
             machine.insert(0, &std::fs::read(adf).expect("the disk")).expect("a disk");
+            if std::env::var("AAA_WRITABLE").is_ok() {
+                machine.hardware.drives.all[0].as_mut().and_then(crate::machine::drive::Drive::disk).expect("a disk").writable = true;
+            }
         }
         machine.hardware.drives.fast = std::env::var("AAA_FAST_DISKS").is_ok();
         // A second drive, which is then the one that disks go in as it runs.

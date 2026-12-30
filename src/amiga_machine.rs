@@ -49,7 +49,7 @@ impl Model {
             Model::A4000 => "Amiga 4000/030 (AA, 68EC030)",
             Model::A4000For40 => "Amiga 4000/040 (AA, 68040)",
             Model::A3000Plus => "Amiga 3000+ (AA, 68030, DSP3210)",
-            Model::Aaa => "Amiga AAA (68EC030)",
+            Model::Aaa => "Amiga 1600 (AAA, 68EC030)",
             Model::A5000 => "AAA Amiga 5000 (68040, DSP3210)",
         }
     }

@@ -205,3 +205,29 @@ fn a_new_disk_made_for_a_drive_can_be_written_to_and_another_cannot() {
     assert!(held.ours && held.bytes[0] == 7);
     std::fs::remove_dir_all(&folder).unwrap();
 }
+
+#[test]
+fn the_aaa_demo_disk_is_for_aaa_with_kickstart_33_and_goes_in_the_first_drive() {
+    assert!(has_demo_disk(Model::Aaa, false) && !has_demo_disk(Model::Aaa, true) && !has_demo_disk(Model::A1200, false));
+    let on = AmigaRun::start(&demo_disk(), None, None, None, None, false).unwrap();
+    assert_eq!(on.floppy_labels()[0].1.as_deref(), Some("AAA-Demo-Disk.adf"));
+}
+
+#[test]
+fn a_click_on_the_demo_disks_button_starts_the_amiga_again_with_it() {
+    use egui::accesskit::Role;
+    let (mut app, ctx) = app_with("");
+    ctx.enable_accesskit();
+    app.start_built_in_amiga(disk("game.adf"), None, Some(Own { model: Model::Aaa, disk: String::new() }), None).unwrap();
+    let nodes = crate::access::tests::nodes(&draw(&mut app, &ctx, Vec::new()));
+    let button = crate::access::tests::find(&nodes, Role::Button, "AAA demo disk").unwrap_or_else(|| panic!("{}", crate::access::tests::listing(&nodes)));
+    let place = button.bounds().unwrap();
+    let pos = egui::pos2(((place.x0 + place.x1) / 2.0) as f32, ((place.y0 + place.y1) / 2.0) as f32);
+    for pressed in [true, false] {
+        draw(&mut app, &ctx, vec![egui::Event::PointerMoved(pos), egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() }]);
+    }
+    let [session] = &app.running.sessions[..] else { panic!("one Amiga") };
+    let SessionKind::Amiga { machine, .. } = &session.kind else { panic!("an Amiga") };
+    assert!(machine.model.is_aaa());
+    assert_eq!(machine.floppy_labels()[0].1.as_deref(), Some("AAA-Demo-Disk.adf"));
+}

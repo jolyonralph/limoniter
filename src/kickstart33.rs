@@ -58,6 +58,22 @@ const SAID: [(&[u8], &[u8]); 2] = [(b"AMIGA ROM Operating System and Libraries\0
 /// Its version and revision, as its own libraries have them in `kick33.s`.
 const VERSION: [u8; 4] = [0, 43, 0, 1];
 
+/// Where 3.1's trackdisk.device starts a track's DMA (DSKLEN written twice, and back), and where it ends one's (twice in it).
+const TRACK_GO: [u8; 10] = [0x33, 0x40, 0x00, 0x24, 0x33, 0x40, 0x00, 0x24, 0x4E, 0x75];
+const TRACK_END: [u8; 6] = [0x33, 0x7C, 0x40, 0x00, 0x00, 0x24];
+
+/// Has the 3.1's trackdisk.device go by way of `TrackGo` and `TrackEnd` in `kick33.s`, which read and write a high-density
+/// disk at its full speed. A ROM that isn't as every 3.1 is there is left as it was, at half.
+fn full_speed_floppies(rom: &mut [u8]) {
+    let places = |what: &[u8]| rom.windows(what.len()).enumerate().filter(|(_, there)| *there == what).map(|(at, _)| at).collect::<Vec<_>>();
+    let ([go], [first, second]) = (&places(&TRACK_GO)[..], &places(&TRACK_END)[..]) else { return };
+    // JMP and JSR.
+    for (at, code, to) in [(*go, 0x4EF9u16, AT + 4), (*first, 0x4EB9, AT + 8), (*second, 0x4EB9, AT + 8)] {
+        rom[at..at + 2].copy_from_slice(&code.to_be_bytes());
+        rom[at + 2..at + 6].copy_from_slice(&to.to_be_bytes());
+    }
+}
+
 /// The person's 3.1 as the one beside ours: its name, its version, and the sum that shows it's whole.
 pub fn over(mut rom: Vec<u8>) -> Vec<u8> {
     if rom.len() < 0x100 {
@@ -68,6 +84,7 @@ pub fn over(mut rom: Vec<u8>) -> Vec<u8> {
             rom[at..at + new.len()].copy_from_slice(new);
         }
     }
+    full_speed_floppies(&mut rom);
     rom[12..16].copy_from_slice(&VERSION);
     let sum_at = rom.len() - 24;
     rom[sum_at..sum_at + 4].fill(0);
@@ -184,6 +201,22 @@ mod tests {
         assert_eq!(made[12..16], VERSION);
         let sum = made.as_chunks::<4>().0.iter().fold(0u64, |sum, &long| sum + u64::from(u32::from_be_bytes(long)));
         assert_eq!((sum & 0xFFFF_FFFF) + (sum >> 32), 0xFFFF_FFFF);
+    }
+
+    #[test]
+    fn a_track_starts_and_ends_by_way_of_ours_or_is_left_alone() {
+        let mut rom = vec![0x5A; 0x8_0000];
+        rom[0x1000..0x100A].copy_from_slice(&TRACK_GO);
+        rom[0x2000..0x2006].copy_from_slice(&TRACK_END);
+        let before = rom.clone();
+        full_speed_floppies(&mut rom);
+        assert!(rom == before, "only one end");
+        rom[0x3000..0x3006].copy_from_slice(&TRACK_END);
+        full_speed_floppies(&mut rom);
+        assert_eq!(rom[0x1000..0x1006], [0x4E, 0xF9, 0, 0xF0, 0, 4]);
+        assert_eq!((&rom[0x2000..0x2006], &rom[0x3000..0x3006]), (&[0x4E, 0xB9, 0, 0xF0, 0, 8][..], &[0x4E, 0xB9, 0, 0xF0, 0, 8][..]));
+        // Both are branches there.
+        assert_eq!(super::rom().unwrap()[4..12].iter().step_by(4).copied().collect::<Vec<_>>(), [0x60, 0x60]);
     }
 
     #[test]

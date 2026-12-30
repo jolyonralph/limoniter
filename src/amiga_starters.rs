@@ -17,6 +17,10 @@ pub const AAA_BOING: &str = include_str!("starters/amiga_aaa_boing.s");
 /// OS Bench: how fast graphics.library and Intuition draw on any of an Amiga's screens, old or AAA's.
 pub const BENCH: &str = include_str!("starters/amiga_bench.s");
 
+/// The AAA demo disk, all programs of our own: the boing ball, OS Bench and the AAA tests (examples/aaa-demo-disk, whose
+/// build.sh makes it).
+pub const AAA_DEMO_DISK: &[u8] = include_bytes!("../examples/aaa-demo-disk/AAA-Demo-Disk.adf");
+
 #[cfg(test)]
 mod tests {
     use super::*;

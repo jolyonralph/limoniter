@@ -18,6 +18,28 @@
 
 BASE:	dc.l	$33333333		; not $1111, which would be a cartridge to be started at once
 
+; ---- A high-density floppy at its full speed
+; 3.1's trackdisk.device comes here in place of its two writes that start a track (TrackGo, jumped to) and the one that
+; ends it (TrackEnd, called): see `over` in kickstart33.rs, which knows where these two are. A3 is its unit, A1 the chips.
+; Mary takes the bits as they come, so the drive needn't slow the disk down as it did for Paula. It's only for as long as
+; the track takes: programs that read tracks themselves find the speed as they'd expect it.
+	bra.w	TrackGo			; $F00004
+	bra.w	TrackEnd			; $F00008
+UnitSectors EQU	86			; to a track, in the unit: 22 for a high-density disk
+TrackGo:	cmp.w	#22,UnitSectors(a3)
+	bne.s	.go
+	move.l	#$00000100,$28C(a1)	; ADKCONX: FASTA off, then FASTB on, as both at once are a third speed
+	move.l	#$80000080,$28C(a1)
+.go:	move.w	d0,$24(a1)
+	move.w	d0,$24(a1)
+	rts
+TrackEnd: move.w	#$4000,$24(a1)
+	cmp.w	#22,UnitSectors(a3)
+	bne.s	.done
+	move.l	#$00000080,$28C(a1)
+	move.l	#$80000100,$28C(a1)
+.done:	rts
+
 ; ---- exec.library
 Supervisor	EQU	-30
 InitResident	EQU	-102

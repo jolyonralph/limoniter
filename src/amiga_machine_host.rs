@@ -929,6 +929,7 @@ impl Limoniter {
         }
         let (mut stop, mut restart, mut set_up, mut hold, mut debug) = (false, false, false, false, false);
         let (mut choose_video, mut no_video, mut bench, mut choose_workbench, mut choose_disk) = (false, false, false, false, false);
+        let mut demo = false;
         let mut disks = None;
         let mut state = None;
         let mut chosen = on.settings();
@@ -1098,6 +1099,9 @@ impl Limoniter {
                 }
                 if ui.small_button(tr("Benchmark")).on_hover_text(tr("Starts this Amiga with OS Bench, which times lines, fills, text and the rest on any of its screens. It needs Kickstart 3.0 or later.")).clicked() {
                     bench = true;
+                }
+                if has_demo_disk(on.model, chosen.plain_kickstart) && ui.small_button(tr("AAA demo disk")).on_hover_text(tr("Starts this Amiga with a disk of demos for its chips in DF0:, the boing ball and OS Bench among them")).clicked() {
+                    demo = true;
                 }
             });
             // The AAA one's hard disk is 3.3's doing, and the others' their own Kickstart's.
@@ -1285,7 +1289,7 @@ impl Limoniter {
                 }
             }
         }
-        if stop || restart || bench {
+        if stop || restart || bench || demo {
             let SessionKind::Amiga { machine, run, .. } = &mut self.running.sessions[index].kind else { return };
             machine.let_go(&ctx);
             machine.settle();
@@ -1294,13 +1298,16 @@ impl Limoniter {
             let cd = std::mem::take(&mut machine.cd);
             let saved = machine.saved.take().map(|(saved, _)| saved);
             let own = machine.own.take();
-            let kept = machine.debug.as_mut().and_then(|debug| debug.remote.amiga.take()).filter(|_| !bench);
+            let kept = machine.debug.as_mut().and_then(|debug| debug.remote.amiga.take()).filter(|_| !bench && !demo);
             let mut run = (**run).clone();
             if bench {
                 match crate::cli_assemble::assemble(std::path::Path::new("Bench.s"), crate::amiga_starters::BENCH) {
                     Ok(program) => run = Runnable { machine: Machine::Amiga, format: Format::Hunk, name: "Bench".into(), bytes: std::sync::Arc::new(program) },
                     Err(problems) => return self.message(TARGET_NAME, problems.join("\n")),
                 }
+            }
+            if demo {
+                run = demo_disk();
             }
             self.running.sessions.remove(index);
             if stop {
@@ -1330,6 +1337,15 @@ impl Limoniter {
             self.open_amiga_setup();
         }
     }
+}
+
+/// Whether a model shows the AAA demo disk's button: its programs need Kickstart 3.3.
+fn has_demo_disk(model: Model, plain_kickstart: bool) -> bool {
+    model.is_aaa() && !plain_kickstart
+}
+
+fn demo_disk() -> Runnable {
+    Runnable { machine: Machine::Amiga, format: Format::Adf, name: "AAA-Demo-Disk.adf".into(), bytes: std::sync::Arc::new(crate::amiga_starters::AAA_DEMO_DISK.to_vec()) }
 }
 
 #[path = "amiga_state_host.rs"]

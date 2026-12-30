@@ -68,6 +68,12 @@
     <display_length compare="ge">768</display_length>
   </requires>
   <releases>
+    <release version="0.27.1" date="2026-12-30">
+      <description>
+        <p>The basic AAA Amiga is called the Amiga 1600; the AAA demo disk starts from a button on its panel; Kickstart 3.3 reads and writes high-density floppies at their full speed.</p>
+      </description>
+      <url type="details">https://github.com/jolyonralph/limoniter/releases/tag/v0.27.1</url>
+    </release>
     <release version="0.27.0" date="2026-12-30">
       <description>
         <p>Our own Amigas built in, from the A500 to the A4000 and the A3000+, with accelerators, more memory, saved states, a CD drive and a genlock; an AAA Amiga and Amiga 5000, with the chips Commodore never sold, Kickstart 3.3 beside your own 3.1, a programming manual and a demo disk; a debugger for all of them and an assembler for the DSP3210; AAA's modes in Limonite Paint and eight-track AAA songs in LimTracker; OctaMED and TFMX songs; the colour Macintosh LC, LC II, LC III, Color Classic and Classic II, and the SE/30 and IIci.</p>

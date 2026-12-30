@@ -18,7 +18,9 @@ pub const A3000: &str = "Amiga 3000";
 pub const A4000: &str = "Amiga 4000/030";
 pub const A4000_40: &str = "Amiga 4000/040";
 pub const A3000_PLUS: &str = "Amiga 3000+";
-pub const AAA: &str = "Amiga AAA";
+pub const AAA: &str = "Amiga 1600";
+/// What 0.27.0 called it, in the machines saved with it.
+const AAA_BEFORE: &str = "Amiga AAA";
 pub const A5000: &str = "AAA Amiga 5000";
 /// The one a new machine is.
 const USUAL_AMIGA: usize = 3;
@@ -36,7 +38,7 @@ pub fn built_in(saved: &Saved) -> Option<amiga_machine::Model> {
         A4000 => Some(amiga_machine::Model::A4000),
         A4000_40 => Some(amiga_machine::Model::A4000For40),
         A3000_PLUS => Some(amiga_machine::Model::A3000Plus),
-        AAA => Some(amiga_machine::Model::Aaa),
+        AAA | AAA_BEFORE => Some(amiga_machine::Model::Aaa),
         A5000 => Some(amiga_machine::Model::A5000),
         _ => None,
     }
@@ -94,7 +96,8 @@ impl MachineSettings {
         match &mut settings {
             MachineSettings::Amiga { model, accelerator } => {
                 *accelerator = saved.setting("accelerator").and_then(amiga_machine::accelerator_from);
-                if let Some(at) = AMIGA_MODELS.iter().position(|m| saved.setting("model") == Some(*m)) {
+                let name = saved.setting("model").map(|name| if name == AAA_BEFORE { AAA } else { name });
+                if let Some(at) = AMIGA_MODELS.iter().position(|m| name == Some(*m)) {
                     *model = at;
                 }
             }
@@ -193,7 +196,7 @@ impl MachineSettings {
                     A4000 => tr("Commodore's large Amiga of 1992: the AA chips, a 68EC030 at 25 MHz, 2 MB of chip RAM, 2 MB of fast RAM and an IDE hard disk. Its panel can give it more memory. It runs on Limoniter's own Amiga, and needs a Kickstart 3.0 or 3.1 for the A4000: the A1200's doesn't know its hard disk or its memory."),
                     A4000_40 => tr("The Amiga 4000 with a 68040 at 25 MHz and its FPU, and 4 MB of fast RAM. It runs on Limoniter's own Amiga, and needs a Kickstart 3.0 or 3.1 for the A4000. Workbench needs the 68040.library that its Install disk has."),
                     A3000_PLUS => tr("Commodore's prototype of 1991, which was never sold: an Amiga 3000 with the AA chips, a 68030 and 68882 at 25 MHz, a DSP3210 signal processor at 50 MHz, 2 MB of chip RAM, 8 MB of fast RAM and its hard disk on SCSI. It runs on Limoniter's own Amiga, and needs a Kickstart 3.1 for the A3000: the A1200's doesn't know its hard disk."),
-                    AAA => tr("The Amiga Commodore never released: a 68EC030 at 25 MHz, 4 MB of video RAM and 4 MB of fast RAM. It runs on Limoniter's own Amiga with Kickstart 3.3, which needs your Kickstart 3.1."),
+                    AAA => tr("The Amiga Commodore never released, with the AAA chips: a 68EC030 at 25 MHz, 4 MB of video RAM and 4 MB of fast RAM. It runs on Limoniter's own Amiga with Kickstart 3.3, which needs your Kickstart 3.1."),
                     A5000 => tr("A large AAA Amiga, as Commodore might have made one: a 68040 at 33 MHz with its FPU, a DSP3210 signal processor at 50 MHz, 4 MB of video RAM and 8 MB of fast RAM. It runs on Limoniter's own Amiga with Kickstart 3.3, which needs your Kickstart 3.1."),
                     _ => "",
                 };
@@ -300,6 +303,10 @@ mod tests {
         let fast = MachineSettings::Amiga { model: AMIGA_MODELS.iter().position(|m| *m == A5000).unwrap(), accelerator: Some(Accelerator::m68040(40)) };
         fast.write(&mut amiga);
         assert!(built_in(&amiga) == Some(amiga_machine::Model::A5000) && MachineSettings::of(&amiga) == fast);
+        // The Amiga 1600 by its first name.
+        amiga.set_setting("model", AAA_BEFORE);
+        assert_eq!(built_in(&amiga), Some(amiga_machine::Model::Aaa));
+        assert!(matches!(MachineSettings::of(&amiga), MachineSettings::Amiga { model, .. } if AMIGA_MODELS[model] == "Amiga 1600"));
         let mut mac = Saved { kind: "mac".into(), ..Saved::default() };
         assert!(matches!(MachineSettings::of(&mac), MachineSettings::Mac { model: Mac::Plus, kilobytes: 4096 }));
         let se = MachineSettings::Mac { model: Mac::Se, kilobytes: 2560 };
