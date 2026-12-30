@@ -29,7 +29,7 @@ So a palette written AA's way sets the wrong 32 colours eight times over, and wh
 
 [`examples/ch16_before.s`](examples/ch16_before.s) is a piece of a game for the A1200, written as many were: eight interleaved planes at 320x256, ten balls by the blitter through masks, a sky by the copper in 24-bit colours, and a sprite 64 wide. Run it with the Amiga set to A1200. [`examples/ch16_after.s`](examples/ch16_after.s) is the same for AAA. Both include `ch16_art.i`, the pictures "from the game's disk", which are in planes.
 
-| Before, on an A1200 | After, on the AAA Amiga |
+| Before, on an A1200 | After, on the Amiga 1600 |
 |---|---|
 | ![Ten balls over stripes. The border's white nearly to the bottom](images/convert-before.png) | ![The same. The border's white for a short way](images/convert-after.png) |
 

@@ -90,7 +90,7 @@
 <div class="table-scroll" tabindex="0"><table class="compare">
 <thead><tr>
 <th scope="col">256 by 256 pixels</th>
-<th scope="col">AAA Amiga</th>
+<th scope="col">Amiga 1600</th>
 <th scope="col">Amiga 5000</th>
 <th scope="col"></th>
 </tr></thead><tbody>
@@ -164,7 +164,7 @@
 <p>The blitter's the same chip in both. It's a little slower on the Amiga 5000, where the processor waits in a tighter loop: each time it asks whether the blitter's done, that takes the bus from it.</p>
 <p>What to take from it:</p>
 <ul><li><strong>The picture costs almost nothing.</strong> The three bars in each group differ by one or two in a hundred. That's what Linda's for.</li><li><strong>Let the blitter fill and copy.</strong> It copies a byte in half the time the 68030 takes to write one, and the processor's free meanwhile.</li><li><strong>Work in fast RAM</strong>, and touch video RAM once for each pixel.</li><li><strong>Lines are short of ideal.</strong> One pixel is a read and a write of a longword, whatever its size. Level ones are quicker, and a block one pixel high is much quicker.</li><li><strong>Without <code>BBRSTENX</code> the blitter takes twice as long.</strong> A block's 158 and not 74.</li></ul>
-<p>So in a frame of 640x480 in 256 colours, the AAA Amiga can fill about one and a half whole screens, or copy three quarters of one, or draw about a hundred shapes of 32 by 32 through masks. That's at 60 frames a second. At 50 on a television, there's a fifth more.</p>
+<p>So in a frame of 640x480 in 256 colours, the Amiga 1600 can fill about one and a half whole screens, or copy three quarters of one, or draw about a hundred shapes of 32 by 32 through masks. That's at 60 frames a second. At 50 on a television, there's a fifth more.</p>
 <h2 id="the-bus">The bus</h2>
 <p>One cycle is 4 clocks of 14.3 MHz and moves one longword. A burst is 7 clocks and moves four. So a burst is more than twice as good, and everything that can use one should.</p>
 <p>Who gets a cycle, from the top:</p>

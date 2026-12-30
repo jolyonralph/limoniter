@@ -42,8 +42,8 @@ A program that uses one of those can't be tried here, and we don't know if our r
 
 ## Ours, and not Commodore's
 
-- The machines: how much memory and where, the hard disk's port, the CD-ROM drive's
-- The Amiga 5000, and its DSP's place, which is where the Amiga 3000+ had it
+- The machines, and their names: which processor, how much memory and where, the hard disk's port, the CD-ROM drive's
+- The Amiga 5000's DSP, and its place, which is where the Amiga 3000+ had it
 - Kickstart 3.3: the modes' numbers, the names and offsets of the new calls
 
 They're written down in full in `kick33-spec/SPEC.md` in Limoniter's source, so that another ROM can be the same. A program that keeps to chapters 3 to 5 runs on either.

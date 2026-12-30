@@ -21,7 +21,7 @@ Every chapter that shows how to do something has a whole program that does it, i
 
 1. Choose **Retro, Amiga, Copy the AAA manual's examples to a folder**.
 2. Open one, say `ch06_start.s`.
-3. Press **F9**, with the built-in Amiga's model set to **Amiga AAA** or **AAA Amiga 5000**. It assembles, goes on a floppy, and starts.
+3. Press **F9**, with the built-in Amiga's model set to **Amiga 1600** or **AAA Amiga 5000**. It assembles, goes on a floppy, and starts.
 
 The system's part needs Kickstart 3.3. Limoniter makes that from your own 3.1 ROM, which you tell it about in Settings.
 

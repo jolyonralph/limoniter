@@ -4,9 +4,11 @@
 
 By Comrade J and Mnemonic of Share and Enjoy. It's under **CC0**: use any of it, for anything.
 
-> Nineteen chapters, and seventeen example programs. Limoniter's tests assemble every one, and run those that go to the hardware on its AAA Amiga. Chapter 1 says how far to trust the rest. Click a chapter to read it.
+> Nineteen chapters, and seventeen example programs. Limoniter's tests assemble every one, and run those that go to the hardware on its Amiga 1600. Chapter 1 says how far to trust the rest. Click a chapter to read it.
 
-You'll need Limoniter's built-in Amiga with its model set to **Amiga AAA** or **AAA Amiga 5000**. (The manual calls them the AAA Amiga and the Amiga 5000.) Chapters 3 to 5, and starting any example from a floppy, need Kickstart 3.3, which Limoniter makes from your own 3.1.
+You'll need Limoniter's built-in Amiga with its model set to **Amiga 1600** or **AAA Amiga 5000**. (The manual calls them the Amiga 1600 and the Amiga 5000, and both of them AAA Amigas.) Chapters 3 to 5, and starting any example from a floppy, need Kickstart 3.3, which Limoniter makes from your own 3.1.
+
+To see what the chips can do first, download the [AAA demo disk](https://limoniter.com/AAA-Demo-Disk.adf), open it in Limoniter and press F9. It has the boing ball, OS Bench and 24 tests and demos.
 
 ## Chapters
 

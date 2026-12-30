@@ -57,14 +57,14 @@ A disc with a program on track 1 and music after it is a **mixed-mode** disc, a 
 
 ## Floppies
 
-The drives are high density: 1.76 MB in Amiga format. A high-density disk turns at half speed, as in Commodore's own drive, so that nothing else need change. A trackdisk.device program sees 22 sectors to a track and not 11.
+The drives are high density: 1.76 MB in Amiga format. **Mary reads and writes a high-density disk at its full speed**, 5 turns a second, twice what an A4000 can do: Paula couldn't take bits so fast, so Commodore's drive slowed the disk to half. An AAA drive still does that for a program that only knows Paula's way, so old code goes on working. Kickstart 3.3's trackdisk.device uses the full speed (from Limoniter 0.27.1), and puts Paula's back after each track. A trackdisk.device program sees 22 sectors to a track and not 11.
 
 **If you go to the disk hardware**, ask the drive what it is first, and expect 22 sectors. Bits of `ADKCONX` choose the rates:
 
 | Bit 7 | Bit 8 | |
 |---|---|---|
-| 0 | 1 | ordinary disks at full speed, and high-density ones at half |
-| 1 | 0 | high-density disks at full speed |
+| 0 | 1 | ordinary disks at full speed, and high-density ones at half: Paula's way |
+| 1 | 0 | high-density disks at full speed: Mary's own |
 
 Old loaders that read raw tracks work. Mary's other new ways of reading a disk aren't emulated, except the CD's sound.
 

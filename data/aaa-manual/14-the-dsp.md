@@ -4,7 +4,7 @@
 
 The Amiga 5000 has an AT&T DSP3210 at 50 MHz. Commodore's last designs for a big Amiga had the same chip. It's a second processor, made for sound and pictures: it can do a multiplication and an addition of real numbers with every instruction, and there are 12.5 million of those a second.
 
-The AAA Amiga has none, so have another way of doing the job.
+The Amiga 1600 has none, so have another way of doing the job.
 
 ## Is it there?
 

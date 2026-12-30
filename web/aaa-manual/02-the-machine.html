@@ -114,10 +114,11 @@
 </tbody></table></div>
 <p>Linda explains most of what's different. An older Amiga fetches the picture as it shows it, all the way along each line. An AAA one fetches a line early, in one go, into Linda, and shows it from there. So the picture's fetch is out of the way quickly. But nothing that you change halfway along a line can change that line, except a colour.</p>
 <h2 id="the-two-machines">The two machines</h2>
+<p><strong>Both of these are speculative.</strong> Commodore designed the AAA chips but never sold a computer with them, so nobody can say what one would have had in it. The names, the processors, the memory and the drives here are our choices, for machines that could have been made in the mid-1990s.</p>
 <div class="table-scroll" tabindex="0"><table class="compare">
 <thead><tr>
 <th scope="col"></th>
-<th scope="col">AAA Amiga</th>
+<th scope="col">Amiga 1600</th>
 <th scope="col">Amiga 5000</th>
 </tr></thead><tbody>
 <tr>
@@ -146,7 +147,8 @@
 <td>the same</td>
 </tr>
 </tbody></table></div>
-<p>The first is the cheaper machine Commodore had in mind. The second is ours: the most a high-end one might have been. An accelerator can be put in either, a 68060 too. So find out what you have, and don't count cycles.</p>
+<p>The Amiga 1600 is the smaller of the two, and the Amiga 5000 the most a high-end one might have been. Commodore could also have brought the price of a 1600 down, with less RAM or no CD-ROM drive, for example. We haven't modelled one like that.</p>
+<p>An accelerator can be put in either, a 68060 too, and either can have more fast RAM. So find out what you have, and don't count cycles.</p>
 <p>A 68EC030 has no MMU and no FPU.</p>
 <h2 id="memory">Memory</h2>
 <div class="table-scroll" tabindex="0"><table class="compare">
@@ -184,7 +186,7 @@
 </tr>
 <tr>
 <th scope="row"><code>$07C00000</code>–<code>$07FFFFFF</code></th>
-<td>Fast RAM on the AAA Amiga. With 8 MB, as the Amiga 5000 has, it begins at <code>$07800000</code>, and with 16 MB at <code>$07000000</code></td>
+<td>Fast RAM on the Amiga 1600. With 8 MB, as the Amiga 5000 has, it begins at <code>$07800000</code>, and with 16 MB at <code>$07000000</code></td>
 </tr>
 </tbody></table></div>
 <p>Fast RAM ends in the same place on both. Never use these addresses: ask <code>AllocMem</code>, or give your sections their kinds.</p>

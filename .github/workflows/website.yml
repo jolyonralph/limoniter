@@ -7,7 +7,7 @@ name: Website
 on:
   push:
     branches: [main]
-    paths: ['web/**', 'COMPARISON.md', 'FEATURES.md', 'FORMATS.md', 'WHATS-NEW.md', 'Cargo.toml', 'data/howtocode*/**', 'lang/**', '.github/workflows/website.yml']
+    paths: ['web/**', 'COMPARISON.md', 'FEATURES.md', 'FORMATS.md', 'WHATS-NEW.md', 'Cargo.toml', 'data/howtocode*/**', 'data/aaa-manual/**', 'examples/aaa-demo-disk/**', 'lang/**', '.github/workflows/website.yml']
   workflow_dispatch:
 
 permissions:
@@ -43,6 +43,7 @@ jobs:
         run: |
           mkdir _site
           cp -r web/. _site/
+          cp examples/aaa-demo-disk/AAA-Demo-Disk.adf _site/
           python3 web/tools/make-lang.py make _site/lang
           rm -rf _site/tools _site/README.md _site/guide/src
 

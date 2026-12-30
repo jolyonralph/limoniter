@@ -10,7 +10,7 @@
 
 In lines of a 640x480 display. There are 525 of them in a frame, 31.8 microseconds each:
 
-| 256 by 256 pixels | AAA Amiga | Amiga 5000 | |
+| 256 by 256 pixels | Amiga 1600 | Amiga 5000 | |
 |---|---|---|---|
 | A block, 8 bits | 74 | 81 | |
 | A copy, 8 bits | 148 | 162 | |
@@ -34,7 +34,7 @@ What to take from it:
 - **Lines are short of ideal.** One pixel is a read and a write of a longword, whatever its size. Level ones are quicker, and a block one pixel high is much quicker.
 - **Without `BBRSTENX` the blitter takes twice as long.** A block's 158 and not 74.
 
-So in a frame of 640x480 in 256 colours, the AAA Amiga can fill about one and a half whole screens, or copy three quarters of one, or draw about a hundred shapes of 32 by 32 through masks. That's at 60 frames a second. At 50 on a television, there's a fifth more.
+So in a frame of 640x480 in 256 colours, the Amiga 1600 can fill about one and a half whole screens, or copy three quarters of one, or draw about a hundred shapes of 32 by 32 through masks. That's at 60 frames a second. At 50 on a television, there's a fifth more.
 
 ## The bus
 

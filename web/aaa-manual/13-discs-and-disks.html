@@ -130,7 +130,7 @@ Playing track 2.</code></pre></div>
 <p>The drive has one head. While it plays it can't read somewhere else, except that sound close to what's playing is there already. A demo that plays from the CD loads everything first.</p>
 <p>A disc with a program on track 1 and music after it is a <strong>mixed-mode</strong> disc, a <code>.bin</code> with a <code>.cue</code>. Limoniter takes those, and both in one ZIP.</p>
 <h2 id="floppies">Floppies</h2>
-<p>The drives are high density: 1.76 MB in Amiga format. A high-density disk turns at half speed, as in Commodore's own drive, so that nothing else need change. A trackdisk.device program sees 22 sectors to a track and not 11.</p>
+<p>The drives are high density: 1.76 MB in Amiga format. <strong>Mary reads and writes a high-density disk at its full speed</strong>, 5 turns a second, twice what an A4000 can do: Paula couldn't take bits so fast, so Commodore's drive slowed the disk to half. An AAA drive still does that for a program that only knows Paula's way, so old code goes on working. Kickstart 3.3's trackdisk.device uses the full speed (from Limoniter 0.27.1), and puts Paula's back after each track. A trackdisk.device program sees 22 sectors to a track and not 11.</p>
 <p><strong>If you go to the disk hardware</strong>, ask the drive what it is first, and expect 22 sectors. Bits of <code>ADKCONX</code> choose the rates:</p>
 <div class="table-scroll" tabindex="0"><table class="compare">
 <thead><tr>
@@ -141,12 +141,12 @@ Playing track 2.</code></pre></div>
 <tr>
 <th scope="row">0</th>
 <td>1</td>
-<td>ordinary disks at full speed, and high-density ones at half</td>
+<td>ordinary disks at full speed, and high-density ones at half: Paula's way</td>
 </tr>
 <tr>
 <th scope="row">1</th>
 <td>0</td>
-<td>high-density disks at full speed</td>
+<td>high-density disks at full speed: Mary's own</td>
 </tr>
 </tbody></table></div>
 <p>Old loaders that read raw tracks work. Mary's other new ways of reading a disk aren't emulated, except the CD's sound.</p>

@@ -15,7 +15,9 @@ Linda explains most of what's different. An older Amiga fetches the picture as i
 
 ## The two machines
 
-| | AAA Amiga | Amiga 5000 |
+**Both of these are speculative.** Commodore designed the AAA chips but never sold a computer with them, so nobody can say what one would have had in it. The names, the processors, the memory and the drives here are our choices, for machines that could have been made in the mid-1990s.
+
+| | Amiga 1600 | Amiga 5000 |
 |---|---|---|
 | Processor | 68EC030, 25 MHz | 68040, 33 MHz |
 | Video RAM | 4 MB | 4 MB |
@@ -23,7 +25,9 @@ Linda explains most of what's different. An older Amiga fetches the picture as i
 | DSP | none | DSP3210, 50 MHz |
 | Floppy, CD | high density, double speed | the same |
 
-The first is the cheaper machine Commodore had in mind. The second is ours: the most a high-end one might have been. An accelerator can be put in either, a 68060 too. So find out what you have, and don't count cycles.
+The Amiga 1600 is the smaller of the two, and the Amiga 5000 the most a high-end one might have been. Commodore could also have brought the price of a 1600 down, with less RAM or no CD-ROM drive, for example. We haven't modelled one like that.
+
+An accelerator can be put in either, a 68060 too, and either can have more fast RAM. So find out what you have, and don't count cycles.
 
 A 68EC030 has no MMU and no FPU.
 
@@ -38,7 +42,7 @@ A 68EC030 has no MMU and no FPU.
 | `$00DD005C`, `$00DD0080` | The DSP's (Amiga 5000) |
 | `$00DFF000`–`$00DFFFFF` | The chips' registers: `$1000` bytes of them now, not `$200` |
 | `$00E00000`, `$00F80000` | The two halves of a megabyte of ROM |
-| `$07C00000`–`$07FFFFFF` | Fast RAM on the AAA Amiga. With 8 MB, as the Amiga 5000 has, it begins at `$07800000`, and with 16 MB at `$07000000` |
+| `$07C00000`–`$07FFFFFF` | Fast RAM on the Amiga 1600. With 8 MB, as the Amiga 5000 has, it begins at `$07800000`, and with 16 MB at `$07000000` |
 
 Fast RAM ends in the same place on both. Never use these addresses: ask `AllocMem`, or give your sections their kinds.
 
